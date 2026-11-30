@@ -1215,7 +1215,8 @@ extension CanvasView {
         var small = false
         switch mark.kind {
         case .issue: items = [("详情", .details), ("忽视", .dismiss), ("重新检查", .recheck)]
-        case .modifiedBox, .recheck: items = [("重新检查", .recheck)]
+        case .modifiedBox(recheck: true), .recheck: items = [("重新检查", .recheck)]
+        case .modifiedBox(recheck: false): return []
         case .check: items = [("检查", .check)]; small = true
         }
         let fontSize = (small ? 10 : 11) / mag

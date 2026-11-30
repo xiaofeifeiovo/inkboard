@@ -217,7 +217,7 @@ final class MainWindowController: NSWindowController {
         formulaButton.state = on ? .on : .off
         toolControl.selectedSegment = on ? -1 : canvas.tool.rawValue
         if on {
-            transcriber.prepare()   // start the agent while the user draws the box
+            transcriber.prepare(for: .formula)   // start the formula backend while the user draws the box
             showCaptureHint()
         } else {
             cancelFormula()
@@ -296,7 +296,7 @@ final class MainWindowController: NSWindowController {
         let options = AISettings.current.pageOptions
         let layout = LayoutSettings.layoutOptions
         let transcriber = self.transcriber
-        transcriber.prepare()
+        transcriber.prepare(for: .segmentation)
         documentBanner.show("正在识别分块类型…", style: .progress, button: "取消") { [weak self] in
             self?.cancelDocument()
         }
@@ -366,7 +366,7 @@ final class MainWindowController: NSWindowController {
         let options = AISettings.current.pageOptions
         let layout = LayoutSettings.layoutOptions
         let transcriber = self.transcriber
-        transcriber.prepare()
+        transcriber.prepare(for: .segmentation)
         documentBanner.show(progress, style: .progress, button: "取消") { [weak self] in
             self?.cancelDocument()
         }
@@ -466,7 +466,7 @@ final class MainWindowController: NSWindowController {
         let pageOptions = AISettings.current.pageOptions
         let layout = LayoutSettings.layoutOptions
         let transcriber = self.transcriber
-        transcriber.prepare()
+        transcriber.prepare(for: .document)
         documentBanner.show("正在准备图片…", style: .progress, button: "取消") { [weak self] in
             self?.cancelDocument()
         }

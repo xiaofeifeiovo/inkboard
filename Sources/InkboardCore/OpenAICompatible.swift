@@ -6,7 +6,7 @@ import Foundation
 // with a bearer API key, and GET {base}/models to list models. One user message carries the text
 // and the images (as data: URLs).
 
-public struct OpenAIConfiguration: Equatable {
+public struct OpenAIConfiguration: Equatable, Hashable {
     /// API root, e.g. https://api.openai.com/v1 (the part before /chat/completions).
     public var baseURL: URL
     /// May be empty (local servers often need none).
@@ -121,10 +121,13 @@ public final class OpenAICompatibleBackend: ModelBackend, @unchecked Sendable {
         let ids = ((json["data"] as? [JSONObject]) ?? []).compactMap { $0["id"] as? String }.sorted()
         var catalog = ACPModelCatalog()
         catalog.models = ids.map { ACPConfigOption.Value(value: $0, name: $0) }
-        let levels = ["low", "medium", "high"].map { ACPConfigOption.Value(value: $0, name: $0) }
+        let levels = Self.defaultThoughtLevels
         for id in ids { catalog.thoughtLevels[id] = levels }
         return catalog
     }
+
+    public static let defaultThoughtLevels: [ACPConfigOption.Value] = ["low", "medium", "high", "xhigh"]
+        .map { ACPConfigOption.Value(value: $0, name: $0) }
 
     private func call(_ path: String, body: JSONObject?) async throws -> JSONObject {
         var request = URLRequest(url: configuration.baseURL.appendingPathComponent(path))

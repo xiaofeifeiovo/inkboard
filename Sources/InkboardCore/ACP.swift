@@ -15,6 +15,7 @@ public enum ACPError: LocalizedError {
     case agentExited(stderr: String)
     case rpc(method: String, code: Int, message: String)
     case authenticationRequired
+    case imageNotSupported
     case unknownOption(name: String, value: String, available: [String])
     case refused
     case emptyReply
@@ -29,7 +30,9 @@ public enum ACPError: LocalizedError {
         case let .rpc(method, _, message):
             return "agent 返回错误（\(method)）：\(message)"
         case .authenticationRequired:
-            return "agent 需要登录。Antigravity 请在终端运行 agy acp --login；Gemini CLI 请先在终端运行一次 gemini 完成登录。登录后再试。"
+            return "agent 需要登录。Antigravity 请运行 agy acp --login；Claude Code 请先在终端运行 claude 登录；Codex 请运行 codex login；Gemini CLI 请先运行 gemini 登录。完成后再试。"
+        case .imageNotSupported:
+            return "当前 ACP agent 声明不支持图片输入，无法用于手写识别。请更换支持图片输入的 agent 或模型。"
         case let .unknownOption(name, value, available):
             return "agent 没有提供\(name)「\(value)」，请在「设置」中重新选择。可选：\(available.joined(separator: "、"))"
         case .refused:
@@ -271,7 +274,17 @@ public struct ACPConfigOption {
     public let currentValue: String
     public let values: [Value]
 
+    public static let thoughtLevelKeys: Set<String> = ["thought_level", "reasoning_effort", "effort", "thinking_level"]
+
     public func matches(_ key: String) -> Bool { category == key || id == key }
+
+    public var isModel: Bool { matches("model") }
+
+    /// Matches thinking / reasoning effort across ACP adapters:
+    /// Antigravity (`thought_level`), Codex ACP (`reasoning_effort`), Claude Code ACP (`thought_level` / `effort`).
+    public var isThoughtLevel: Bool {
+        category == "thought_level" || Self.thoughtLevelKeys.contains(id)
+    }
 
     public static func parse(_ json: Any?) -> [ACPConfigOption] {
         (json as? [JSONObject] ?? []).compactMap { item in
@@ -307,7 +320,7 @@ public struct ACPModelCatalog: Codable, Equatable {
 
 // MARK: - Agent (configuration + lifecycle)
 
-public struct ACPAgentConfiguration: Equatable {
+public struct ACPAgentConfiguration: Equatable, Hashable {
     public var executable: URL
     public var arguments: [String]
     public var environment: [String: String]
@@ -443,8 +456,7 @@ public final class ACPAgent: @unchecked Sendable {
         do {
             var options = ACPConfigOption.parse(session.result["configOptions"])
             try await setModel(model, session: session, options: &options, on: connection)
-            try await setOption("thought_level", to: thoughtLevel, strict: false, session: session.id,
-                                options: &options, on: connection)
+            try await setThoughtLevel(thoughtLevel, session: session.id, options: &options, on: connection)
             try Task.checkCancellation()
             return ACPSession(id: session.id, connection: connection)
         } catch {
@@ -461,15 +473,17 @@ public final class ACPAgent: @unchecked Sendable {
 
         var catalog = ACPModelCatalog()
         let options = ACPConfigOption.parse(session.result["configOptions"])
-        if let model = options.first(where: { $0.matches("model") }) {
+        if let model = options.first(where: { $0.isModel }) {
             catalog.models = model.values
             catalog.defaultModel = model.currentValue
-            catalog.thoughtLevels[model.currentValue] = options.first { $0.matches("thought_level") }?.values ?? []
+            catalog.thoughtLevels[model.currentValue] = options.first { $0.isThoughtLevel }?.values ?? []
             for value in model.values where value.value != model.currentValue {
-                let result = try await connection.request("session/set_config_option",
-                                                          ["sessionId": session.id, "configId": model.id, "value": value.value])
-                let updated = ACPConfigOption.parse(result["configOptions"])
-                catalog.thoughtLevels[value.value] = updated.first { $0.matches("thought_level") }?.values ?? []
+                // Tolerate an individual model that refuses switching so the rest of the catalog still loads.
+                if let result = try? await connection.request("session/set_config_option",
+                                                              ["sessionId": session.id, "configId": model.id, "value": value.value]) {
+                    let updated = ACPConfigOption.parse(result["configOptions"])
+                    catalog.thoughtLevels[value.value] = updated.first { $0.isThoughtLevel }?.values ?? []
+                }
             }
         } else if let models = session.result["models"] as? JSONObject {
             // Older agents: the unstable `models` field instead of config options.
@@ -477,6 +491,9 @@ public final class ACPAgent: @unchecked Sendable {
                 (item["modelId"] as? String).map { ACPConfigOption.Value(value: $0, name: item["name"] as? String ?? $0) }
             }
             catalog.defaultModel = models["currentModelId"] as? String ?? ""
+            if let levelValues = options.first(where: { $0.isThoughtLevel })?.values, !levelValues.isEmpty {
+                for model in catalog.models { catalog.thoughtLevels[model.value] = levelValues }
+            }
         }
         return catalog
     }
@@ -550,8 +567,9 @@ public final class ACPAgent: @unchecked Sendable {
     private func setModel(_ model: String, session: (id: String, result: JSONObject),
                           options: inout [ACPConfigOption], on connection: ACPConnection) async throws {
         guard !model.isEmpty else { return }
-        if options.contains(where: { $0.matches("model") }) {
-            try await setOption("model", to: model, strict: true, session: session.id, options: &options, on: connection)
+        if let option = options.first(where: { $0.isModel }) {
+            try await setOption(option, label: "模型", to: model, strict: true, session: session.id,
+                                options: &options, on: connection)
         } else if let models = session.result["models"] as? JSONObject {
             guard models["currentModelId"] as? String != model else { return }
             let available = (models["availableModels"] as? [JSONObject] ?? []).compactMap { $0["modelId"] as? String }
@@ -563,14 +581,19 @@ public final class ACPAgent: @unchecked Sendable {
         // An agent with neither has no model setting; it uses its own default.
     }
 
-    private func setOption(_ key: String, to value: String, strict: Bool, session: String,
+    private func setThoughtLevel(_ level: String, session: String,
+                                 options: inout [ACPConfigOption], on connection: ACPConnection) async throws {
+        guard !level.isEmpty, let option = options.first(where: { $0.isThoughtLevel }) else { return }
+        try await setOption(option, label: option.name, to: level, strict: false, session: session,
+                            options: &options, on: connection)
+    }
+
+    private func setOption(_ option: ACPConfigOption, label: String, to value: String, strict: Bool, session: String,
                            options: inout [ACPConfigOption], on connection: ACPConnection) async throws {
-        guard !value.isEmpty, let option = options.first(where: { $0.matches(key) }),
-              option.currentValue != value else { return }
+        guard !value.isEmpty, option.currentValue != value else { return }
         guard option.values.contains(where: { $0.value == value }) else {
             if strict {
-                throw ACPError.unknownOption(name: key == "model" ? "模型" : option.name, value: value,
-                                             available: option.values.map(\.value))
+                throw ACPError.unknownOption(name: label, value: value, available: option.values.map(\.value))
             }
             return
         }
@@ -622,6 +645,12 @@ final class ACPSession: ModelConversation, @unchecked Sendable {
     func turn(_ blocks: [JSONObject]) async throws -> String {
         guard isUsable else { throw CancellationError() }
         try Task.checkCancellation()
+        if blocks.contains(where: { $0["type"] as? String == "image" }),
+           let capabilities = connection.initializeResult["agentCapabilities"] as? JSONObject,
+           let promptCaps = capabilities["promptCapabilities"] as? JSONObject,
+           let supportsImage = promptCaps["image"] as? Bool, !supportsImage {
+            throw ACPError.imageNotSupported
+        }
         let collector = TextCollector()
         connection.setUpdateHandler(for: id) { update in
             guard update["sessionUpdate"] as? String == "agent_message_chunk",

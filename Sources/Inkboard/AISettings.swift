@@ -1,40 +1,122 @@
 import Foundation
 import InkboardCore
 
-/// AI settings (「设置」window), stored in UserDefaults under "ai.*" (API keys are in the
-/// keychain, see APIKeychain).
-struct AISettings: Equatable {
-    enum Backend: String {
-        /// An agent run as a subprocess and spoken to over ACP (Antigravity by default).
+/// One configured AI backend connection: either an ACP agent or an OpenAI-compatible HTTP API.
+struct AIProvider: Codable, Equatable, Identifiable {
+    enum Kind: String, Codable {
+        /// An agent run as a subprocess and spoken to over ACP.
         case acp
-        /// An OpenAI-compatible HTTP API (base URL + API key).
+        /// An OpenAI-compatible HTTP API (base URL + API key in Keychain).
         case openAI
     }
 
-    var backend = Backend.acp
-    /// Agent executable: a name looked up in the usual bin folders, or a path.
-    var command = "agy"
-    var arguments = "acp"
-    var formulaModel = "gemini-3.8-flash"
-    var formulaThoughtLevel = "low"
+    var id: String
+    var name: String
+    var kind: Kind
+    /// ACP agent command (executable name in PATH or absolute path).
+    var command: String
+    /// ACP agent arguments (space-separated, quotes supported).
+    var arguments: String
+    /// OpenAI-compatible API Base URL (e.g. https://api.openai.com/v1).
+    var baseURL: String
+
+    static let antigravityID = "acp.antigravity"
+    static let claudeCodeID = "acp.claude-code"
+    static let codexID = "acp.codex"
+    static let defaultOpenAIID = "api.openai"
+
+    /// Cache key for this provider's model catalog (changes if command/arguments or base URL changes).
+    var catalogSource: String {
+        switch kind {
+        case .acp:
+            let cmd = command.trimmingCharacters(in: .whitespaces)
+            let args = arguments.trimmingCharacters(in: .whitespaces)
+            return args.isEmpty ? "acp:\(cmd)" : "acp:\(cmd) \(args)"
+        case .openAI:
+            let normalized = OpenAIConfiguration.normalizedBaseURL(baseURL)?.absoluteString
+                ?? baseURL.trimmingCharacters(in: .whitespacesAndNewlines)
+            return "api:\(normalized)"
+        }
+    }
+
+    /// True when the command invokes `npx`; Settings avoids auto-fetching catalogs on selection so it
+    /// doesn't download npm packages unexpectedly.
+    var isNPX: Bool {
+        kind == .acp && URL(fileURLWithPath: command.trimmingCharacters(in: .whitespaces)).lastPathComponent == "npx"
+    }
+
+    var kindBadge: String { kind == .acp ? "ACP" : "API" }
+
+    var displayName: String {
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed.isEmpty ? (kind == .acp ? "未命名 ACP" : "未命名 API") : trimmed
+    }
+
+    /// Setup hint shown for built-in ACP presets.
+    var presetHint: String? {
+        switch id {
+        case Self.antigravityID:
+            return "Antigravity ACP（agy acp）；首次使用前请在终端运行 agy acp --login。"
+        case Self.claudeCodeID:
+            return "官方适配器：@agentclientprotocol/claude-agent-acp（建议全局安装 npm i -g @agentclientprotocol/claude-agent-acp 以加快启动；首次使用前请在终端运行 claude 完成登录）。"
+        case Self.codexID:
+            return "官方适配器：@agentclientprotocol/codex-acp（建议全局安装 npm i -g @agentclientprotocol/codex-acp 以加快启动；首次使用前请在终端运行 codex login 完成登录）。"
+        default:
+            return nil
+        }
+    }
+
+    static func defaultProviders() -> [AIProvider] {
+        let claudeCommand: String
+        let claudeArgs: String
+        if ACPAgentConfiguration.locate("claude-agent-acp") != nil {
+            claudeCommand = "claude-agent-acp"; claudeArgs = ""
+        } else if ACPAgentConfiguration.locate("claude-code-acp") != nil {
+            claudeCommand = "claude-code-acp"; claudeArgs = ""
+        } else {
+            claudeCommand = "npx"; claudeArgs = "-y @agentclientprotocol/claude-agent-acp"
+        }
+
+        let codexCommand: String
+        let codexArgs: String
+        if ACPAgentConfiguration.locate("codex-acp") != nil {
+            codexCommand = "codex-acp"; codexArgs = ""
+        } else {
+            codexCommand = "npx"; codexArgs = "-y @agentclientprotocol/codex-acp"
+        }
+
+        return [
+            AIProvider(id: antigravityID, name: "Antigravity (ACP)", kind: .acp,
+                       command: "agy", arguments: "acp", baseURL: ""),
+            AIProvider(id: claudeCodeID, name: "Claude Code (ACP)", kind: .acp,
+                       command: claudeCommand, arguments: claudeArgs, baseURL: ""),
+            AIProvider(id: codexID, name: "Codex (ACP)", kind: .acp,
+                       command: codexCommand, arguments: codexArgs, baseURL: ""),
+            AIProvider(id: defaultOpenAIID, name: "OpenAI 兼容 API", kind: .openAI,
+                       command: "", arguments: "", baseURL: "https://api.openai.com/v1"),
+        ]
+    }
+}
+
+/// Which provider, model and thinking level one AI module uses.
+struct AIModuleRoute: Codable, Equatable {
+    var providerID: String
+    var model: String
+    var thoughtLevel: String
+}
+
+/// AI settings (「设置」window), stored in UserDefaults under "ai.v2.*" (API keys live in Keychain,
+/// see APIKeychain). Migrates legacy single-backend "ai.*" keys transparently on first read.
+struct AISettings: Codable, Equatable {
+    var providers: [AIProvider] = AIProvider.defaultProviders()
+    var formula = AIModuleRoute(providerID: AIProvider.antigravityID, model: "gemini-3.8-flash", thoughtLevel: "low")
+    var document = AIModuleRoute(providerID: AIProvider.antigravityID, model: "gemini-4-neon", thoughtLevel: "medium")
+    var segmentation = AIModuleRoute(providerID: AIProvider.antigravityID, model: "gemini-4-neon", thoughtLevel: "medium")
+    var check = AIModuleRoute(providerID: AIProvider.antigravityID, model: "gemini-4-neon", thoughtLevel: "medium")
     var formulaPrompt = AISettings.defaultFormulaPrompt
-    var documentModel = "gemini-4-neon"
-    var documentThoughtLevel = "medium"
     var documentPrompt = AISettings.defaultDocumentPrompt
     /// Longest side of each page image sent by 全局转换.
     var maxImagePixels = 2000
-
-    // The API backend keeps its own model choices (its model names differ from the agent's).
-    var apiBaseURL = "https://api.openai.com/v1"
-    var apiFormulaModel = ""
-    var apiFormulaThoughtLevel = ""
-    var apiDocumentModel = ""
-    var apiDocumentThoughtLevel = ""
-    // 自动检查: empty model = the 全局转换 model and thinking level.
-    var checkModel = ""
-    var checkThoughtLevel = ""
-    var apiCheckModel = ""
-    var apiCheckThoughtLevel = ""
 
     static let maxImagePixelsRange = 800...4000
 
@@ -64,183 +146,244 @@ struct AISettings: Equatable {
 
     static let didChange = Notification.Name("InkboardAISettingsDidChange")
 
-    private static let stringKeys: [(String, WritableKeyPath<AISettings, String>)] = [
-        ("ai.command", \.command),
-        ("ai.arguments", \.arguments),
-        ("ai.formula.model", \.formulaModel),
-        ("ai.formula.thoughtLevel", \.formulaThoughtLevel),
-        ("ai.formula.prompt", \.formulaPrompt),
-        ("ai.document.model", \.documentModel),
-        ("ai.document.thoughtLevel", \.documentThoughtLevel),
-        ("ai.document.prompt", \.documentPrompt),
-        ("ai.api.baseURL", \.apiBaseURL),
-        ("ai.api.formula.model", \.apiFormulaModel),
-        ("ai.api.formula.thoughtLevel", \.apiFormulaThoughtLevel),
-        ("ai.api.document.model", \.apiDocumentModel),
-        ("ai.api.document.thoughtLevel", \.apiDocumentThoughtLevel),
-        ("ai.check.model", \.checkModel),
-        ("ai.check.thoughtLevel", \.checkThoughtLevel),
-        ("ai.api.check.model", \.apiCheckModel),
-        ("ai.api.check.thoughtLevel", \.apiCheckThoughtLevel),
+    private static let configKey = "ai.v2.config"
+    private static let catalogsKey = "ai.v2.modelCatalogs"
+
+    // Legacy single-backend keys (for one-time migration and reset cleanup).
+    private static let legacyKeys = [
+        "ai.backend", "ai.command", "ai.arguments",
+        "ai.formula.model", "ai.formula.thoughtLevel", "ai.formula.prompt",
+        "ai.document.model", "ai.document.thoughtLevel", "ai.document.prompt", "ai.document.maxImagePixels",
+        "ai.api.baseURL", "ai.api.formula.model", "ai.api.formula.thoughtLevel",
+        "ai.api.document.model", "ai.api.document.thoughtLevel",
+        "ai.check.model", "ai.check.thoughtLevel", "ai.api.check.model", "ai.api.check.thoughtLevel",
+        "ai.modelCatalog",
     ]
-    private static let backendKey = "ai.backend"
-    private static let maxImagePixelsKey = "ai.document.maxImagePixels"
-    private static let catalogKey = "ai.modelCatalog"
 
     static var current: AISettings {
         get {
             let defaults = UserDefaults.standard
-            var settings = AISettings()
-            for (key, path) in stringKeys {
-                if let value = defaults.string(forKey: key) { settings[keyPath: path] = value }
+            if let data = defaults.data(forKey: configKey),
+               var decoded = try? JSONDecoder().decode(AISettings.self, from: data) {
+                if decoded.providers.isEmpty { decoded.providers = AIProvider.defaultProviders() }
+                decoded.repairOrphanedRoutes()
+                return decoded
             }
-            if defaults.object(forKey: maxImagePixelsKey) != nil {
-                settings.maxImagePixels = defaults.integer(forKey: maxImagePixelsKey)
-            }
-            if let raw = defaults.string(forKey: backendKey), let backend = Backend(rawValue: raw) {
-                settings.backend = backend
-            }
-            return settings
+            return migrateLegacy(from: defaults)
         }
         set {
-            guard newValue != current else { return }
-            let defaults = UserDefaults.standard
-            for (key, path) in stringKeys { defaults.set(newValue[keyPath: path], forKey: key) }
-            defaults.set(newValue.maxImagePixels, forKey: maxImagePixelsKey)
-            defaults.set(newValue.backend.rawValue, forKey: backendKey)
+            var sanitized = newValue
+            if sanitized.providers.isEmpty { sanitized.providers = AIProvider.defaultProviders() }
+            sanitized.repairOrphanedRoutes()
+            guard sanitized != current else { return }
+            if let data = try? JSONEncoder().encode(sanitized) {
+                UserDefaults.standard.set(data, forKey: configKey)
+            }
             NotificationCenter.default.post(name: didChange, object: nil)
         }
     }
 
     static func reset() {
         let defaults = UserDefaults.standard
-        for (key, _) in stringKeys { defaults.removeObject(forKey: key) }
-        defaults.removeObject(forKey: maxImagePixelsKey)
-        defaults.removeObject(forKey: backendKey)
+        defaults.removeObject(forKey: configKey)
+        for key in legacyKeys { defaults.removeObject(forKey: key) }
         NotificationCenter.default.post(name: didChange, object: nil)
     }
 
-    /// The models last read from the backend, with `catalogSource` at the time.
-    static var cachedCatalog: (command: String, catalog: ACPModelCatalog)? {
-        get {
-            guard let data = UserDefaults.standard.data(forKey: catalogKey),
-                  let cached = try? JSONDecoder().decode(CachedCatalog.self, from: data) else { return nil }
-            return (cached.command, cached.catalog)
+    /// Migrates pre-v2 UserDefaults settings into the multi-provider / per-module format.
+    private static func migrateLegacy(from defaults: UserDefaults) -> AISettings {
+        var settings = AISettings()
+        let hasLegacy = legacyKeys.contains { defaults.object(forKey: $0) != nil }
+        guard hasLegacy else { return settings }
+
+        let oldBackend = defaults.string(forKey: "ai.backend") ?? "acp"
+        let oldCommand = defaults.string(forKey: "ai.command") ?? "agy"
+        let oldArguments = defaults.string(forKey: "ai.arguments") ?? "acp"
+        let oldBaseURL = defaults.string(forKey: "ai.api.baseURL") ?? "https://api.openai.com/v1"
+
+        var acpProviderID = AIProvider.antigravityID
+        if oldCommand != "agy" || oldArguments != "acp" {
+            let custom = AIProvider(id: "acp.migrated", name: "自定义 ACP", kind: .acp,
+                                    command: oldCommand, arguments: oldArguments, baseURL: "")
+            settings.providers.insert(custom, at: 0)
+            acpProviderID = custom.id
         }
-        set {
-            let data = newValue.flatMap { try? JSONEncoder().encode(CachedCatalog(command: $0.command, catalog: $0.catalog)) }
-            UserDefaults.standard.set(data, forKey: catalogKey)
+        if let apiIndex = settings.providers.firstIndex(where: { $0.id == AIProvider.defaultOpenAIID }) {
+            settings.providers[apiIndex].baseURL = oldBaseURL
+        }
+
+        let isAPI = oldBackend == "openAI"
+        let activeProvider = isAPI ? AIProvider.defaultOpenAIID : acpProviderID
+        let formulaModel = defaults.string(forKey: isAPI ? "ai.api.formula.model" : "ai.formula.model")
+            ?? (isAPI ? "" : settings.formula.model)
+        let formulaLevel = defaults.string(forKey: isAPI ? "ai.api.formula.thoughtLevel" : "ai.formula.thoughtLevel")
+            ?? (isAPI ? "" : settings.formula.thoughtLevel)
+        let documentModel = defaults.string(forKey: isAPI ? "ai.api.document.model" : "ai.document.model")
+            ?? (isAPI ? "" : settings.document.model)
+        let documentLevel = defaults.string(forKey: isAPI ? "ai.api.document.thoughtLevel" : "ai.document.thoughtLevel")
+            ?? (isAPI ? "" : settings.document.thoughtLevel)
+        let rawCheckModel = defaults.string(forKey: isAPI ? "ai.api.check.model" : "ai.check.model") ?? ""
+        let rawCheckLevel = defaults.string(forKey: isAPI ? "ai.api.check.thoughtLevel" : "ai.check.thoughtLevel") ?? ""
+
+        settings.formula = AIModuleRoute(providerID: activeProvider, model: formulaModel, thoughtLevel: formulaLevel)
+        settings.document = AIModuleRoute(providerID: activeProvider, model: documentModel, thoughtLevel: documentLevel)
+        settings.segmentation = AIModuleRoute(providerID: activeProvider, model: documentModel, thoughtLevel: documentLevel)
+        settings.check = AIModuleRoute(
+            providerID: activeProvider,
+            model: rawCheckModel.isEmpty ? documentModel : rawCheckModel,
+            thoughtLevel: rawCheckModel.isEmpty ? documentLevel : rawCheckLevel)
+
+        if let prompt = defaults.string(forKey: "ai.formula.prompt") { settings.formulaPrompt = prompt }
+        if let prompt = defaults.string(forKey: "ai.document.prompt") { settings.documentPrompt = prompt }
+        if defaults.object(forKey: "ai.document.maxImagePixels") != nil {
+            settings.maxImagePixels = min(max(defaults.integer(forKey: "ai.document.maxImagePixels"),
+                                              maxImagePixelsRange.lowerBound),
+                                          maxImagePixelsRange.upperBound)
+        }
+        return settings
+    }
+
+    private mutating func repairOrphanedRoutes() {
+        guard let fallbackID = providers.first?.id else { return }
+        let validIDs = Set(providers.map(\.id))
+        if !validIDs.contains(formula.providerID) { formula.providerID = fallbackID }
+        if !validIDs.contains(document.providerID) { document.providerID = fallbackID }
+        if !validIDs.contains(segmentation.providerID) { segmentation.providerID = fallbackID }
+        if !validIDs.contains(check.providerID) { check.providerID = fallbackID }
+    }
+
+    // MARK: - Per-provider model catalog cache
+
+    static func cachedCatalog(for provider: AIProvider) -> ACPModelCatalog? {
+        allCachedCatalogs()[provider.catalogSource]
+    }
+
+    static func setCachedCatalog(_ catalog: ACPModelCatalog, for provider: AIProvider) {
+        var all = allCachedCatalogs()
+        all[provider.catalogSource] = catalog
+        if let data = try? JSONEncoder().encode(all) {
+            UserDefaults.standard.set(data, forKey: catalogsKey)
         }
     }
 
-    private struct CachedCatalog: Codable {
-        var command: String
-        var catalog: ACPModelCatalog
+    private static func allCachedCatalogs() -> [String: ACPModelCatalog] {
+        guard let data = UserDefaults.standard.data(forKey: catalogsKey),
+              let dict = try? JSONDecoder().decode([String: ACPModelCatalog].self, from: data) else { return [:] }
+        return dict
     }
+
+    // MARK: - Queries & resolution
 
     /// Scratch folder used as the agent session's working directory.
     static let workingDirectory = FileManager.default.temporaryDirectory
         .appendingPathComponent("Inkboard-ACP", isDirectory: true)
 
-    /// The command and arguments as one string.
-    var commandLine: String { "\(command) \(arguments)" }
-
-    /// Identifies which backend a cached model list belongs to.
-    var catalogSource: String { backend == .openAI ? "api \(apiBaseURL)" : commandLine }
-
-    /// Model and thinking level of the chosen backend.
-    var activeFormulaModel: String {
-        get { backend == .openAI ? apiFormulaModel : formulaModel }
-        set { if backend == .openAI { apiFormulaModel = newValue } else { formulaModel = newValue } }
-    }
-    var activeFormulaThoughtLevel: String {
-        get { backend == .openAI ? apiFormulaThoughtLevel : formulaThoughtLevel }
-        set { if backend == .openAI { apiFormulaThoughtLevel = newValue } else { formulaThoughtLevel = newValue } }
-    }
-    var activeDocumentModel: String {
-        get { backend == .openAI ? apiDocumentModel : documentModel }
-        set { if backend == .openAI { apiDocumentModel = newValue } else { documentModel = newValue } }
-    }
-    var activeDocumentThoughtLevel: String {
-        get { backend == .openAI ? apiDocumentThoughtLevel : documentThoughtLevel }
-        set { if backend == .openAI { apiDocumentThoughtLevel = newValue } else { documentThoughtLevel = newValue } }
+    func provider(id: String) -> AIProvider? {
+        providers.first { $0.id == id }
     }
 
-    /// 自动检查's own model; empty means 「与全局转换相同」.
-    var activeCheckModel: String {
-        get { backend == .openAI ? apiCheckModel : checkModel }
-        set { if backend == .openAI { apiCheckModel = newValue } else { checkModel = newValue } }
-    }
-    var activeCheckThoughtLevel: String {
-        get { backend == .openAI ? apiCheckThoughtLevel : checkThoughtLevel }
-        set { if backend == .openAI { apiCheckThoughtLevel = newValue } else { checkThoughtLevel = newValue } }
-    }
-
-    /// The model and thinking level 自动检查 uses (its own, or 全局转换's when none is chosen).
-    var checkProfile: TranscriptionProfile? {
-        activeCheckModel.isEmpty ? nil
-            : TranscriptionProfile(model: activeCheckModel, thoughtLevel: activeCheckThoughtLevel, prompt: documentPrompt)
+    func route(for module: AIModule) -> AIModuleRoute {
+        switch module {
+        case .formula: return formula
+        case .document: return document
+        case .segmentation: return segmentation
+        case .check: return check
+        }
     }
 
-    /// Changes when a 自动检查 conversation can't go on: another backend, agent, API or model.
+    mutating func setRoute(_ route: AIModuleRoute, for module: AIModule) {
+        switch module {
+        case .formula: formula = route
+        case .document: document = route
+        case .segmentation: segmentation = route
+        case .check: check = route
+        }
+    }
+
+    func prompt(for module: AIModule) -> String {
+        switch module {
+        case .formula: return formulaPrompt
+        case .document: return documentPrompt
+        case .segmentation, .check: return ""
+        }
+    }
+
+    /// Changes when a 自动检查 conversation can't go on: another backend, agent, API, model or
+    /// thinking level for the 自动检查 module.
     var checkSignature: String {
-        let profile = checkProfile
-        return [backend.rawValue, catalogSource,
-                profile?.model ?? activeDocumentModel, profile?.thoughtLevel ?? activeDocumentThoughtLevel]
-            .joined(separator: "\n")
+        let source = provider(id: check.providerID)?.catalogSource ?? check.providerID
+        return [check.providerID, source, check.model, check.thoughtLevel].joined(separator: "\n")
     }
 
-    func agentConfiguration() throws -> ACPAgentConfiguration {
-        guard let executable = ACPAgentConfiguration.locate(command) else {
-            throw AISettingsError.agentNotFound(command)
+    func agentConfiguration(for provider: AIProvider) throws -> ACPAgentConfiguration {
+        guard let executable = ACPAgentConfiguration.locate(provider.command) else {
+            throw AISettingsError.agentNotFound(name: provider.displayName, command: provider.command)
         }
         var environment = ProcessInfo.processInfo.environment
         // Apps started from Finder get a minimal PATH; agents written in Node need theirs.
         environment["PATH"] = ACPAgentConfiguration.searchPath().joined(separator: ":")
         return ACPAgentConfiguration(executable: executable,
-                                     arguments: ACPAgentConfiguration.splitArguments(arguments),
+                                     arguments: ACPAgentConfiguration.splitArguments(provider.arguments),
                                      environment: environment,
                                      workingDirectory: Self.workingDirectory)
     }
 
-    /// The API key is read from the keychain here, i.e. only when a request is made.
-    func backendConfiguration() throws -> AIBackendConfiguration {
-        switch backend {
+    /// Resolves one provider into a `AIBackendConfiguration`. Reads Keychain only for OpenAI APIs.
+    func backendConfiguration(for provider: AIProvider) throws -> AIBackendConfiguration {
+        switch provider.kind {
         case .acp:
-            return .acp(try agentConfiguration())
+            return .acp(try agentConfiguration(for: provider))
         case .openAI:
-            guard let url = OpenAIConfiguration.normalizedBaseURL(apiBaseURL) else {
-                throw AISettingsError.invalidBaseURL(apiBaseURL)
+            guard let url = OpenAIConfiguration.normalizedBaseURL(provider.baseURL) else {
+                throw AISettingsError.invalidBaseURL(name: provider.displayName, url: provider.baseURL)
             }
-            return .openAI(OpenAIConfiguration(baseURL: url, apiKey: APIKeychain.key(for: url) ?? ""))
+            let key = APIKeychain.key(for: provider.id, legacyBaseURL: url) ?? ""
+            return .openAI(OpenAIConfiguration(baseURL: url, apiKey: key))
         }
     }
 
-    func transcriberSettings() throws -> AITranscriberSettings {
-        AITranscriberSettings(
-            backend: try backendConfiguration(),
-            formula: TranscriptionProfile(model: activeFormulaModel, thoughtLevel: activeFormulaThoughtLevel, prompt: formulaPrompt),
-            document: TranscriptionProfile(model: activeDocumentModel, thoughtLevel: activeDocumentThoughtLevel, prompt: documentPrompt),
-            check: checkProfile)
+    /// Resolves one module's backend, model, thinking level and prompt on demand.
+    func moduleProfile(for module: AIModule) throws -> ModuleBackendProfile {
+        let route = route(for: module)
+        guard let provider = provider(id: route.providerID) ?? providers.first else {
+            throw AISettingsError.missingProvider
+        }
+        return ModuleBackendProfile(
+            backend: try backendConfiguration(for: provider),
+            model: route.model,
+            thoughtLevel: route.thoughtLevel,
+            prompt: prompt(for: module))
+    }
+
+    /// All currently valid ACP configurations across configured providers (never touches Keychain).
+    func activeACPConfigurations() -> Set<ACPAgentConfiguration> {
+        var configs: Set<ACPAgentConfiguration> = []
+        for provider in providers where provider.kind == .acp {
+            if let config = try? agentConfiguration(for: provider) { configs.insert(config) }
+        }
+        return configs
     }
 }
 
 enum AISettingsError: LocalizedError {
-    case agentNotFound(String)
-    case invalidBaseURL(String)
+    case missingProvider
+    case agentNotFound(name: String, command: String)
+    case invalidBaseURL(name: String, url: String)
 
     var errorDescription: String? {
         switch self {
-        case .agentNotFound(let command):
-            let name = command.trimmingCharacters(in: .whitespaces)
-            return name.isEmpty
-                ? "还没有设置 agent 程序。请在「设置」（⌘,）中填写。"
-                : "找不到 agent 程序「\(name)」。请在「设置」（⌘,）中填写完整路径。"
-        case .invalidBaseURL(let text):
-            let value = text.trimmingCharacters(in: .whitespaces)
+        case .missingProvider:
+            return "还没有配置可用的 AI 服务。请在「设置」（⌘,）中添加。"
+        case let .agentNotFound(name, command):
+            let trimmed = command.trimmingCharacters(in: .whitespaces)
+            return trimmed.isEmpty
+                ? "「\(name)」还没有设置 agent 程序。请在「设置」（⌘,）中填写。"
+                : "找不到「\(name)」的 agent 程序「\(trimmed)」。请在「设置」（⌘,）中填写完整路径。"
+        case let .invalidBaseURL(name, url):
+            let value = url.trimmingCharacters(in: .whitespaces)
             return value.isEmpty
-                ? "还没有填写 API 的 Base URL。请在「设置」（⌘,）中填写，例如 https://api.openai.com/v1。"
-                : "API 的 Base URL「\(value)」不是有效的 http(s) 地址。请在「设置」（⌘,）中修改。"
+                ? "「\(name)」还没有填写 API 的 Base URL。请在「设置」（⌘,）中填写，例如 https://api.openai.com/v1。"
+                : "「\(name)」的 Base URL「\(value)」不是有效的 http(s) 地址。请在「设置」（⌘,）中修改。"
         }
     }
 }

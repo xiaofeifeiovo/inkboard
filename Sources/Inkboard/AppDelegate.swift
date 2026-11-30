@@ -4,9 +4,13 @@ import InkboardCore
 /// Documents (windows, saving, Open Recent, restoring windows at launch) are run by
 /// NSDocumentController using BoardDocument, as declared in Support/Info.plist.
 final class AppDelegate: NSObject, NSApplicationDelegate {
-    /// AI requests go to the backend chosen in 设置: an ACP agent (Antigravity's `agy acp` by
-    /// default) or an OpenAI-compatible API. Settings are re-read for every request.
-    static let transcriber = AITranscriber { try AISettings.current.transcriberSettings() }
+    /// AI requests go to each module's chosen backend (ACP agent or OpenAI-compatible API).
+    /// Settings are resolved per request; multiple backends coexist in a pool.
+    static let transcriber = AITranscriber(
+        resolve: { module in try AISettings.current.moduleProfile(for: module) },
+        documentPrompt: { AISettings.current.documentPrompt })
+
+    private var settingsObserver: NSObjectProtocol?
 
     func applicationWillFinishLaunching(_ notification: Notification) {
         // Set before launch finishes so NSDocumentController finds the Open Recent menu.
@@ -14,6 +18,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         LayoutSettings.apply()   // 分块方式 → InkLayout.defaultOptions, before any document opens
         // Deliver every tablet sample instead of merging them; keeps fast strokes smooth.
         NSEvent.isMouseCoalescingEnabled = false
+        settingsObserver = NotificationCenter.default.addObserver(forName: AISettings.didChange, object: nil, queue: .main) { _ in
+            Self.transcriber.pruneACPBackends(keeping: AISettings.current.activeACPConfigurations())
+        }
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {

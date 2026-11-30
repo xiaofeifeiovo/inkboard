@@ -23,9 +23,11 @@ public final class AutoChecker {
         public enum Kind: Equatable {
             /// Red (error) or yellow (warning) box with 详情, 忽视 and 重新检查.
             case issue(CheckSeverity)
-            /// Edited since it got a red / yellow box: grey dashed box with 重新检查.
-            case modifiedBox
-            /// Edited since it was checked without a box: only 重新检查.
+            /// Edited since it got a red / yellow box: grey dashed box; shows 重新检查 only when
+            /// it is the last modified block waiting for re-check on its page.
+            case modifiedBox(recheck: Bool)
+            /// Edited since it was checked without a box, and the last modified block waiting for
+            /// re-check on its page: only 重新检查.
             case recheck
             /// Not checked, not queued and not being written: a small 检查 button.
             case check
@@ -81,7 +83,7 @@ public final class AutoChecker {
 
     /// How open pages are packed (the app passes `AISettings.pageOptions`, like 全局转换).
     public var pageOptions: PageAssembler.Options {
-        didSet { refreshMarks() }
+        didSet { displayChanged() }
     }
 
     public let service: AutoCheckService
@@ -114,6 +116,7 @@ public final class AutoChecker {
 
     private var tracker = WritingTracker()
     private var queue: [Job] = []
+    private var runningJob: Job?
     private var task: Task<Void, Never>?
     private var run = 0
     /// After a failure: nothing is sent until `retry()` or a manual check.
@@ -488,6 +491,7 @@ public final class AutoChecker {
             return
         }
         let job = queue.removeFirst()
+        runningJob = job
         run += 1
         let run = self.run
         switch job.kind {
@@ -509,6 +513,7 @@ public final class AutoChecker {
     private func finished(_ job: Job, run: Int, error: Error?) {
         guard run == self.run else { return }   // cancelled: a newer run owns the state
         task = nil
+        runningJob = nil
         busyIDs = []
         jobIDs = []
         fullCheckRunning = false
@@ -528,6 +533,7 @@ public final class AutoChecker {
         run += 1
         task?.cancel()
         task = nil
+        runningJob = nil
         queue = []
         busyIDs = []
         jobIDs = []
@@ -616,7 +622,7 @@ public final class AutoChecker {
             }
             // 重新检查 (or 自动重新检查) of a block that has a check, other than writing on in the
             // block sent last: the page from its first edited block on, in a new conversation.
-            if job.recheck || (!job.automatic && !isNew(unit) && !continues(unit)) {
+            if job.recheck || (!job.automatic && !isNew(unit) && !(job.continuable && continues(unit))) {
                 try await recheckPage(unit.ids, continuable: job.continuable, run: run)
                 return
             }
@@ -1093,32 +1099,131 @@ public final class AutoChecker {
         }
     }
 
+    private enum PageKey: Hashable {
+        case fixed(Int)
+        case open(Int)
+    }
+
+    /// Units on `job`'s page that a page-level re-check will judge (manual 重新检查 or 自动重新检查,
+    /// not a new block or "接着写" continuation). Keeping them in `waiting` prevents earlier modified
+    /// blocks on the same page from flashing a 重新检查 button while the re-check waits or starts.
+    private func pendingRecheckIDs(for job: Job, open: [InkPage], writing: CheckUnit?) -> Set<UUID> {
+        guard case .unit(let ids) = job.kind, let target = resolve(ids) else { return [] }
+        if let index = fixedPageIndex(of: target) {
+            guard job.recheck || !job.automatic else { return [] }
+            let onPage = blocks.filter { AutoCheckPages.fixedPageIndex(of: $0, fixed: state.pages) == index }
+            let pageIDs = onPage.reduce(into: Set<UUID>()) { $0.formUnion($1.ids) }
+            let pageUnits = units.filter { !$0.ids.isDisjoint(with: pageIDs) }
+            let first = pageUnits.firstIndex { $0.ids == target.ids || !isChecked($0) } ?? 0
+            return pageUnits[first...].reduce(into: Set<UUID>()) { $0.formUnion($1.ids) }
+        }
+        guard job.recheck || (!job.automatic && !isNew(target) && !(job.continuable && continues(target))),
+              let page = open.first(where: { !$0.ids.isDisjoint(with: target.ids) }) else { return [] }
+        let pageUnits = units(on: page).filter { $0.ids == target.ids || $0.ids != writing?.ids }
+        guard let start = pageUnits.firstIndex(where: { $0.ids == target.ids || !isChecked($0) }) else { return [] }
+        return pageUnits[start...].reduce(into: Set<UUID>()) { $0.formUnion($1.ids) }
+    }
+
     /// Only results and what needs the user stay on the canvas: blocks queued, being checked or
     /// being written get no mark of their own (the 自动检查 menu lists them), except that a red /
-    /// yellow box stays while its block is re-checked.
+    /// yellow box stays while its block is re-checked. On each page, only the last modified block
+    /// waiting for 重新检查 shows the 重新检查 button (earlier ones that had a box keep their grey
+    /// dashed box without a button).
     private func refreshMarks() {
         guard state.enabled else {
             marks = []
             return
         }
-        // Switching on: everything the full check will judge.
+        let writing = tracker.currentUnit(in: units)
+        let running: [Job]
+        if case .laterBlocks? = stage { running = [] } else { running = runningJob.map { [$0] } ?? [] }
+        let activeJobs = running + queue
+        let needsPagesForJobs = activeJobs.contains { job in
+            if case .unit = job.kind { return job.recheck || !job.automatic }
+            return false
+        }
+        var cachedOpen: [InkPage]?
+        func getOpenPages() -> [InkPage] {
+            if let cachedOpen { return cachedOpen }
+            let pages = openPages()
+            cachedOpen = pages
+            return pages
+        }
+
+        // Switching on (fullCheck) and queued/running page re-checks: everything they will judge.
         var waiting: Set<UUID> = []
         if fullCheckRunning || queue.contains(where: { $0.kind == .fullCheck }) {
             for unit in fullCheckUnits() { waiting.formUnion(unit.ids) }
         }
-        let writing = tracker.currentUnit(in: units)
-        var result: [Mark] = []
-        for unit in units {
+        if needsPagesForJobs {
+            let open = getOpenPages()
+            for job in activeJobs {
+                waiting.formUnion(pendingRecheckIDs(for: job, open: open, writing: writing))
+            }
+        }
+
+        var statuses: [AutoCheckTracker.Status] = []
+        var busyFlags: [Bool] = []
+        var skippedWriting: [Bool] = []
+        var modifiedIndices: [Int] = []
+        statuses.reserveCapacity(units.count)
+        busyFlags.reserveCapacity(units.count)
+        skippedWriting.reserveCapacity(units.count)
+
+        for (index, unit) in units.enumerated() {
             let busy = isPending(unit) || !unit.ids.isDisjoint(with: waiting)
             let status = status(of: unit)
+            let writingSkip: Bool
             if let writing, writing.ids == unit.ids {
                 // Being written: a new block, or one written into without erasing anything checked
                 // ("接着写", re-checked automatically when writing moves on if it continues the
                 // block sent last; otherwise it then shows 重新检查).
-                if case .unchecked = status { continue }
-                if case .modified = status, AutoCheckTracker.grownFrom(unit, in: state.checks) != nil { continue }
+                if case .unchecked = status {
+                    writingSkip = true
+                } else if case .modified = status, AutoCheckTracker.grownFrom(unit, in: state.checks) != nil {
+                    writingSkip = true
+                } else {
+                    writingSkip = false
+                }
+            } else {
+                writingSkip = false
             }
-            switch status {
+            statuses.append(status)
+            busyFlags.append(busy)
+            skippedWriting.append(writingSkip)
+            if !writingSkip, !busy, case .modified = status {
+                modifiedIndices.append(index)
+            }
+        }
+
+        // On each page, only the last modified block (in reading order) gets the 重新检查 button.
+        var lastModifiedOnPage: Set<Int> = []
+        if modifiedIndices.count == 1 {
+            lastModifiedOnPage.insert(modifiedIndices[0])
+        } else if modifiedIndices.count > 1 {
+            let open = getOpenPages()
+            var lastByPage: [PageKey: Int] = [:]
+            for index in modifiedIndices {
+                let unit = units[index]
+                let key: PageKey
+                if let fixed = fixedPageIndex(of: unit) {
+                    key = .fixed(fixed)
+                } else if let openIndex = open.firstIndex(where: { !$0.ids.isDisjoint(with: unit.ids) }) {
+                    key = .open(openIndex)
+                } else {
+                    lastModifiedOnPage.insert(index)
+                    continue
+                }
+                lastByPage[key] = index
+            }
+            lastModifiedOnPage.formUnion(lastByPage.values)
+        }
+
+        var result: [Mark] = []
+        for (index, unit) in units.enumerated() {
+            if skippedWriting[index] { continue }
+            let busy = busyFlags[index]
+            switch statuses[index] {
             case .unchecked:
                 if !busy { result.append(Mark(kind: .check, ids: unit.ids, bounds: unit.bounds, tag: nil)) }
             case .checked(let tag):
@@ -1126,12 +1231,11 @@ public final class AutoChecker {
                     result.append(Mark(kind: .issue(severity), ids: unit.ids, bounds: unit.bounds, tag: tag))
                 }
             case .modified(let tag):
-                let check = state.check(tagged: tag)
-                if busy {
-                    continue
-                } else if let check, check.severity != nil, !check.dismissed {
-                    result.append(Mark(kind: .modifiedBox, ids: unit.ids, bounds: unit.bounds, tag: tag))
-                } else {
+                if busy { continue }
+                let showRecheck = lastModifiedOnPage.contains(index)
+                if let check = state.check(tagged: tag), check.severity != nil, !check.dismissed {
+                    result.append(Mark(kind: .modifiedBox(recheck: showRecheck), ids: unit.ids, bounds: unit.bounds, tag: tag))
+                } else if showRecheck {
                     result.append(Mark(kind: .recheck, ids: unit.ids, bounds: unit.bounds, tag: tag))
                 }
             }

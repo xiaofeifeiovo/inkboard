@@ -606,6 +606,170 @@ if FileManager.default.isExecutableFile(atPath: python) {
         check(false, "restart after crash threw \(error)")
     }
     agent.shutdown()
+
+    // Codex-style `reasoning_effort` option (no category) + tolerant catalog loading when one model fails.
+    do {
+        var env = ProcessInfo.processInfo.environment
+        env["MOCK_EFFORT_ID"] = "reasoning_effort"
+        env["MOCK_EFFORT_CATEGORY"] = ""
+        env["MOCK_FAIL_MODEL"] = "broken"
+        let codexLike = ACPAgent(configuration: ACPAgentConfiguration(
+            executable: URL(fileURLWithPath: python), arguments: ["-I", script.path],
+            environment: env, workingDirectory: folder))
+        defer { codexLike.shutdown() }
+        let catalog = try await codexLike.modelCatalog()
+        check(catalog.models.map(\.value) == ["alpha", "beta", "broken"]
+              && catalog.thoughtLevels["alpha"]?.map(\.value) == ["low", "high"]
+              && catalog.thoughtLevels["beta"]?.map(\.value) == ["low"],
+              "reads reasoning_effort (Codex ACP style) and tolerates an unswitchable model in catalog")
+        let reply = try await codexLike.prompt([ACPContent.text("hi"), ACPContent.image(png: png)], model: "alpha", thoughtLevel: "high")
+        check(TranscriptCleanup.latex(reply) == "model=alpha level=high images=1 permission=no",
+              "sets reasoning_effort as the thinking level (\(reply.debugDescription))")
+    } catch {
+        check(false, "Codex-style ACP check threw \(error)")
+    }
+
+    // Claude-style `effort` option + explicit image: false rejection.
+    do {
+        var env = ProcessInfo.processInfo.environment
+        env["MOCK_EFFORT_ID"] = "effort"
+        env["MOCK_EFFORT_CATEGORY"] = ""
+        env["MOCK_IMAGE_CAP"] = "false"
+        let noImage = ACPAgent(configuration: ACPAgentConfiguration(
+            executable: URL(fileURLWithPath: python), arguments: ["-I", script.path],
+            environment: env, workingDirectory: folder))
+        defer { noImage.shutdown() }
+        let catalog = try await noImage.modelCatalog()
+        check(catalog.thoughtLevels["alpha"]?.map(\.value) == ["low", "high"], "reads effort (Claude ACP style)")
+        do {
+            _ = try await noImage.prompt([ACPContent.text("hi"), ACPContent.image(png: png)], model: "alpha", thoughtLevel: "high")
+            check(false, "an ACP agent declaring image:false rejects image prompts")
+        } catch ACPError.imageNotSupported {
+            check(true, "an ACP agent declaring image:false rejects image prompts cleanly")
+        }
+    } catch {
+        check(false, "Claude-style / image-capability ACP check threw \(error)")
+    }
+
+    // Multi-module pooled AITranscriber: 4 independent modules mixing multiple OpenAI APIs + ACP.
+    do {
+        let apiFormula = OpenAIConfiguration(baseURL: URL(string: "https://formula.test/v1")!, apiKey: "k-f")
+        let apiDocument = OpenAIConfiguration(baseURL: URL(string: "https://document.test/v1")!, apiKey: "k-d")
+        let apiSeg = OpenAIConfiguration(baseURL: URL(string: "https://seg.test/v1")!, apiKey: "k-s")
+        let acpConfig = ACPAgentConfiguration(
+            executable: URL(fileURLWithPath: python), arguments: ["-I", script.path],
+            environment: ProcessInfo.processInfo.environment, workingDirectory: folder)
+        var createdCount = 0
+        var prepared: [AIBackendConfiguration] = []
+        var shutdowns: [AIBackendConfiguration] = []
+        let multi = AITranscriber(
+            resolve: { module in
+                switch module {
+                case .formula:
+                    return ModuleBackendProfile(backend: .openAI(apiFormula), model: "f-mod", thoughtLevel: "low", prompt: "F")
+                case .document:
+                    return ModuleBackendProfile(backend: .openAI(apiDocument), model: "d-mod", thoughtLevel: "medium", prompt: "D")
+                case .segmentation:
+                    return ModuleBackendProfile(backend: .openAI(apiSeg), model: "s-mod", thoughtLevel: "high", prompt: "")
+                case .check:
+                    return ModuleBackendProfile(backend: .acp(acpConfig), model: "alpha", thoughtLevel: "high", prompt: "")
+                }
+            },
+            documentPrompt: { "D" },
+            makeBackend: { config in
+                createdCount += 1
+                switch config {
+                case .openAI(let api):
+                    return OpenAICompatibleBackend(configuration: api, session: StubHTTP.session)
+                case .acp(let agentConfig):
+                    return ACPAgent(configuration: agentConfig)
+                }
+            })
+        defer { multi.shutdown() }
+        let sampleImage = InkImage.render([hline(0, 100, y: 10)], rect: CGRect(x: 0, y: 0, width: 120, height: 30))!
+
+        StubHTTP.respond(200, #"{"choices":[{"message":{"content":"x^2"},"finish_reason":"stop"}]}"#)
+        let latex = try await multi.transcribeFormula(sampleImage)
+        let fBody = StubHTTP.lastBody.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }
+        check(latex == "x^2" && StubHTTP.lastRequest?.url?.host == "formula.test"
+              && fBody?["model"] as? String == "f-mod" && fBody?["reasoning_effort"] as? String == "low",
+              "formula module routes to its own API backend, model and thinking level")
+
+        StubHTTP.respond(200, ##"{"choices":[{"message":{"content":"# Note"},"finish_reason":"stop"}]}"##)
+        let md = try await multi.transcribeDocument([sampleImage])
+        let dBody = StubHTTP.lastBody.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }
+        check(md == "# Note\n" && StubHTTP.lastRequest?.url?.host == "document.test"
+              && dBody?["model"] as? String == "d-mod" && dBody?["reasoning_effort"] as? String == "medium",
+              "document module routes to its own API backend, model and thinking level")
+
+        let segReq = BlockLabeling.request(for: Board(strokes: textLine(x: 20, baseline: 40, words: [3])), options: PageAssembler.Options())
+        StubHTTP.respond(200, #"{"choices":[{"message":{"content":"{\"L1\":\"text\"}"},"finish_reason":"stop"}]}"#)
+        let segLabels = try await multi.labelBlocks(segReq)
+        let sBody = StubHTTP.lastBody.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }
+        check(segLabels.count == 1 && StubHTTP.lastRequest?.url?.host == "seg.test"
+              && sBody?["model"] as? String == "s-mod" && sBody?["reasoning_effort"] as? String == "high",
+              "segmentation module routes independently of document module")
+
+        let checkReply = try await multi.sendCheckRequest([.text("hi"), .png(png)])
+        check(TranscriptCleanup.latex(checkReply) == "model=alpha level=high images=1 permission=no" && createdCount == 4,
+              "check module routes to its ACP backend while pooling all 4 backends simultaneously")
+
+        // Calling formula again reuses its pooled backend without recreating it.
+        StubHTTP.respond(200, #"{"choices":[{"message":{"content":"y^2"},"finish_reason":"stop"}]}"#)
+        _ = try await multi.transcribeFormula(sampleImage)
+        check(createdCount == 4, "pooled backends are reused across requests")
+
+        // Isolated failure: a broken document resolver does not prevent formula from working.
+        let isolated = AITranscriber(
+            resolve: { module in
+                if module == .formula {
+                    return ModuleBackendProfile(backend: .openAI(apiFormula), model: "f-mod", thoughtLevel: "", prompt: "F")
+                }
+                throw NSError(domain: "test", code: 1)
+            },
+            documentPrompt: { "D" },
+            makeBackend: { config in
+                guard case .openAI(let api) = config else { fatalError() }
+                return OpenAICompatibleBackend(configuration: api, session: StubHTTP.session)
+            })
+        StubHTTP.respond(200, #"{"choices":[{"message":{"content":"z"},"finish_reason":"stop"}]}"#)
+        let isolatedReply = try await isolated.transcribeFormula(sampleImage)
+        check(isolatedReply == "z", "a misconfigured module does not block other modules")
+
+        // Pruning removes dropped ACP backends and keeps active ones.
+        class TrackingBackend: ModelBackend {
+            let config: AIBackendConfiguration
+            let onPrepare: () -> Void
+            let onShutdown: () -> Void
+            init(_ config: AIBackendConfiguration, onPrepare: @escaping () -> Void, onShutdown: @escaping () -> Void) {
+                self.config = config; self.onPrepare = onPrepare; self.onShutdown = onShutdown
+            }
+            func prepare() { onPrepare() }
+            func send(_ parts: [PromptPart], model: String, thoughtLevel: String) async throws -> String { "ok" }
+            func modelCatalog() async throws -> ACPModelCatalog { ACPModelCatalog() }
+            func openConversation(model: String, thoughtLevel: String) async throws -> ModelConversation { fatalError() }
+            func shutdown() { onShutdown() }
+        }
+        let acpB = ACPAgentConfiguration(
+            executable: URL(fileURLWithPath: python), arguments: ["-I", "-u", script.path],
+            environment: ProcessInfo.processInfo.environment, workingDirectory: folder)
+        let tracked = AITranscriber(
+            resolve: { module in
+                let cfg: AIBackendConfiguration = module == .formula ? .acp(acpConfig) : .acp(acpB)
+                return ModuleBackendProfile(backend: cfg, model: "", thoughtLevel: "")
+            },
+            documentPrompt: { "" },
+            makeBackend: { cfg in
+                TrackingBackend(cfg, onPrepare: { prepared.append(cfg) }, onShutdown: { shutdowns.append(cfg) })
+            })
+        tracked.prepare(for: .formula)
+        check(prepared == [.acp(acpConfig)], "prepare(for:) warms up only the requested module's backend")
+        tracked.prepare(for: .document)
+        tracked.pruneACPBackends(keeping: [acpConfig])
+        check(shutdowns == [.acp(acpB)], "pruneACPBackends shuts down only removed ACP backends")
+    } catch {
+        check(false, "multi-module AITranscriber check threw \(error)")
+    }
     try? FileManager.default.removeItem(at: folder)
 } else {
     print("  - skipped: \(python) not found")

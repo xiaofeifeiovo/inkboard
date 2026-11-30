@@ -1,20 +1,30 @@
 // Kept out of main.swift: globals there are initialised in statement order, after the checks run.
 /// A scripted ACP agent for the client checks.
 let mockAgentSource = #"""
-import sys, json
+import sys, json, os
 sessions = {}
 serial = 0
 permissions = {}
 permission_id = 900
+effort_id = os.environ.get("MOCK_EFFORT_ID", "thought_level")
+effort_category = os.environ.get("MOCK_EFFORT_CATEGORY", "thought_level")
+image_cap = os.environ.get("MOCK_IMAGE_CAP", "true") == "true"
+fail_model = os.environ.get("MOCK_FAIL_MODEL", "")
 def levels(state):
     return ["low", "high"] if state["model"] == "alpha" else ["low"]
 def options(state):
+    effort = {"id": effort_id, "name": "Thinking", "type": "select",
+              "currentValue": state["level"], "options": [{"value": v, "name": v.title()} for v in levels(state)]}
+    if effort_category:
+        effort["category"] = effort_category
+    models = [{"value": "alpha", "name": "Alpha"},
+              {"group": "more", "name": "More", "options": [{"value": "beta", "name": "Beta"}]}]
+    if fail_model:
+        models.append({"value": fail_model, "name": fail_model})
     return [
         {"id": "model", "name": "Model", "category": "model", "type": "select", "currentValue": state["model"],
-         "options": [{"value": "alpha", "name": "Alpha"},
-                     {"group": "more", "name": "More", "options": [{"value": "beta", "name": "Beta"}]}]},
-        {"id": "thought_level", "name": "Thinking", "category": "thought_level", "type": "select",
-         "currentValue": state["level"], "options": [{"value": v, "name": v.title()} for v in levels(state)]},
+         "options": models},
+        effort,
     ]
 def send(message):
     sys.stdout.write(json.dumps(message) + "\n")
@@ -42,7 +52,7 @@ for line in sys.stdin:
         send({"jsonrpc": "2.0", "id": request_id, "result": {"stopReason": "end_turn"}})
     elif method == "initialize":
         send({"jsonrpc": "2.0", "id": mid, "result": {"protocolVersion": 1,
-              "agentCapabilities": {"promptCapabilities": {"image": True}, "sessionCapabilities": {"close": {}}}}})
+              "agentCapabilities": {"promptCapabilities": {"image": image_cap}, "sessionCapabilities": {"close": {}}}}})
     elif method == "session/new":
         serial += 1
         sid = "s%d" % serial
