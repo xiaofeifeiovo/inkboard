@@ -232,6 +232,8 @@ private final class Analyzer {
     var straight: [Bool] = []
     var role: [Role] = []
     var operators = Set<Int>()
+    var structuralRuns: [[Int]] = []
+    var networkWires = Set<Int>()
     var isFractionBar: [Bool]
     var isEquals: [Bool]
     /// Glyphs: strokes glued into characters / words / fraction units.
@@ -265,7 +267,8 @@ private final class Analyzer {
             let b = stroke.bounds
 
             let role: Role
-            if b.height > 2.4 * h || (b.width > 3 * h && b.height > 1.7 * h) || (isStraight && !isHorizontal && total > 3 * h) {
+            let closedNode = min(b.width, b.height) > 1.6 * h && chord < 0.4 * h
+            if closedNode || b.height > 2.4 * h || (b.width > 3 * h && b.height > 1.7 * h) || (isStraight && !isHorizontal && total > 3 * h) {
                 role = .graphic
             } else if isHorizontal {
                 role = .rule
@@ -289,11 +292,13 @@ private final class Analyzer {
     func run(useGroups: Bool) -> [InkBlock] {
         findEqualsSigns()
         resolveRules()
+        resolveNetworks()
         resolveTallOperators()
         buildGlyphs()
         let lines = buildLines()
         var drawings = buildDrawings()
         var free = absorbLabels(lines, into: &drawings)
+        attachStrayTaps(lines: &free, drawings: &drawings)
         let figures = assignToPictures(lines: &free, drawings: &drawings)
 
         let paragraphGap = self.paragraphGap(free + figures.flatMap(\.lines))
@@ -387,7 +392,17 @@ private final class Analyzer {
                     if inside { below.append(s) } else if spills { belowSpills = true }
                 }
             }
-            if !above.isEmpty, !below.isEmpty, !aboveSpills, !belowSpills {
+            func substantialText(_ i: Int) -> Bool {
+                role[i] == .text && max(bounds[i].width, bounds[i].height) >= 0.18 * h
+            }
+            // Frame edges and wires terminate at a graphic, even with labels above them.
+            if length[r] > 3 * h && graphicGrid.query(bar.insetBy(dx: -0.4 * h, dy: -0.4 * h)).contains(where: { j in
+                [samples[r].first!, samples[r].last!].contains { end in
+                    samples[j].contains { hypot($0.x - end.x, $0.y - end.y) < 0.4 * h }
+                }
+            }) {
+                role[r] = .graphic
+            } else if above.contains(where: substantialText), below.contains(where: substantialText), !aboveSpills, !belowSpills {
                 isFractionBar[r] = true   // numerator and denominator stay within the bar
                 for s in above + below { mergeGlyphs(r, s, maxHeight: .infinity) }
             } else if !above.isEmpty {
@@ -399,6 +414,66 @@ private final class Analyzer {
         }
     }
 
+    /// Keep an isolated tap in the nearest ink unit so exports retain every stroke.
+    /// The newest tap can still be the first stroke of a fresh line.
+    func attachStrayTaps(lines: inout [Line], drawings: inout [Drawing]) {
+        let taps = lines.filter { line in
+            line.strokes.count == 1 && line.strokes[0] != n - 1
+                && max(line.bounds.width, line.bounds.height) < 0.12 * h
+                && !board.images.contains { $0.frame.intersects(line.bounds) }
+        }
+        guard !taps.isEmpty, lines.count > taps.count || !drawings.isEmpty else { return }
+        let indices = Set(taps.flatMap(\.strokes))
+        lines.removeAll { $0.strokes.count == 1 && indices.contains($0.strokes[0]) }
+        let targets = lines.map(\.bounds) + drawings.map(\.graphicBounds)
+        for tap in taps {
+            guard let k = targets.indices.min(by: {
+                InkLayout.gap(targets[$0], tap.bounds) < InkLayout.gap(targets[$1], tap.bounds)
+            }) else { continue }
+            if k < lines.count {
+                lines[k].strokes += tap.strokes
+                lines[k].bounds = lines[k].bounds.union(tap.bounds)
+            } else {
+                drawings[k - lines.count].labels.append(tap)
+            }
+        }
+    }
+
+    /// Follow short gaps between hand-drawn wires, arrowheads and labelled nodes.
+    /// Require a long connector and several independent node outlines before joining the component.
+    func resolveNetworks() {
+        let wires = bounds.indices.filter { role[$0] == .graphic && straight[$0] && bounds[$0].width > 8 * h
+            && bounds[$0].height < h }
+        guard !wires.isEmpty else { return }
+        var grid = RectGrid(cell: 3 * h)
+        for i in bounds.indices { grid.insert(i, bounds[i]) }
+        var seen = Set<Int>()
+        for wire in wires where !seen.contains(wire) {
+            var component = [wire], next = 0
+            seen.insert(wire)
+            while next < component.count {
+                let i = component[next]
+                next += 1
+                let reach = bounds[i].insetBy(dx: -h, dy: -h)
+                for j in grid.query(reach) where !seen.contains(j) && InkLayout.gap(bounds[i], bounds[j]) < h {
+                    let reach = h + (board.strokes[i].width + board.strokes[j].width) / 2
+                    if samples[i].contains(where: { p in samples[j].contains { hypot(p.x - $0.x, p.y - $0.y) <= reach } }) {
+                        seen.insert(j)
+                        component.append(j)
+                    }
+                }
+            }
+            let nodes = component.filter {
+                role[$0] == .graphic && min(bounds[$0].width, bounds[$0].height) > 1.5 * h && !straight[$0]
+            }
+            if nodes.count >= 3 {
+                networkWires.insert(wire)
+                structuralRuns.append(component)
+                for i in component { role[i] = .graphic }
+            }
+        }
+    }
+
     /// A tall open pen stroke alongside writing can be an operator. Leave connected
     /// graphics (axes, arrows, multi-stroke frames) together for drawing recognition.
     func resolveTallOperators() {
@@ -406,7 +481,29 @@ private final class Analyzer {
         guard !graphics.isEmpty else { return }
         var grid = RectGrid(cell: 3 * h)
         for i in bounds.indices { grid.insert(i, bounds[i]) }
-        for i in graphics {
+        // A run of parallel, aligned column strokes is structural ink inside a matrix.
+        let columns = graphics.filter { bounds[$0].height > 3.5 * h && bounds[$0].width < 0.3 * bounds[$0].height }
+        var runs = UnionFind(n)
+        for i in columns {
+            for j in grid.query(bounds[i].insetBy(dx: -4 * h, dy: 0)) where j > i {
+                let a = bounds[i], b = bounds[j]
+                if b.height > 3.5 * h, b.width < 0.3 * b.height, abs(a.midY - b.midY) < 0.6 * h,
+                   InkLayout.gap(a, b) <= 4 * h, min(a.height, b.height) > 0.6 * max(a.height, b.height) { runs.union(i, j) }
+            }
+        }
+        let matrixRuns = runs.groups(columns).filter { group in
+            guard group.count >= 3 else { return false }
+            // At least two straight column bars and a taller bent bracket distinguish a
+            // matrix from several integral signs or absolute-value expressions in a row.
+            let bars = group.filter { straight[$0] }
+            guard bars.count >= 2 else { return false }
+            let barHeight = InkLayout.median(bars.map { bounds[$0].height })
+            return group.contains { !straight[$0] && bounds[$0].height > 1.1 * barHeight }
+        }
+        structuralRuns += matrixRuns
+        let matrix = Set(structuralRuns.joined())
+        var rescued: [Int] = []
+        for i in graphics where !matrix.contains(i) {
             let r = bounds[i]
             guard r.height > 2.4 * h, r.width <= 1.2 * r.height,
                   let a = samples[i].first, let b = samples[i].last,
@@ -422,13 +519,20 @@ private final class Analyzer {
                 return role[j] != .graphic && overlap >= 0.5 * t.height && InkLayout.gap(r, t) <= 1.5 * h
             }
             // A vertical separator alongside multiple baselines must not connect the rows.
-            let baselines = neighbours.filter { bounds[$0].height >= 0.6 * h }.map { bounds[$0].midY }
+            let baselines = neighbours.filter {
+                let neighbour = bounds[$0]
+                let nearEnd = abs(neighbour.midY - r.midY) > 0.25 * r.height
+                let compactLimit = nearEnd && neighbour.height < 0.9 * h && neighbour.width < 1.2 * h
+                return neighbour.height >= 0.6 * h && !compactLimit
+            }.map { bounds[$0].midY }
             if let top = baselines.min(), let bottom = baselines.max(), bottom - top > 2 * h { continue }
             if neighbours.contains(where: { abs(bounds[$0].midY - r.midY) <= max(h, 0.35 * r.height) }) {
-                operators.insert(i)
+                rescued.append(i)
+                let glyphStroke = neighbours.contains { r.intersects(bounds[$0]) && distance([i], [$0]) < 0.2 * h }
+                if !glyphStroke || r.height > 3 * h { operators.insert(i) }
             }
         }
-        for i in operators { role[i] = .text }
+        for i in rescued { role[i] = .text }
     }
 
     // MARK: Step 3: glyphs and lines
@@ -588,6 +692,10 @@ private final class Analyzer {
                 uf.union(a, b)
             }
         }
+        let positions = Dictionary(uniqueKeysWithValues: graphic.enumerated().map { ($1, $0) })
+        for run in structuralRuns {
+            for i in run.dropFirst() { uf.union(positions[run[0]]!, positions[i]!) }
+        }
         return uf.groups(Array(graphic.indices)).map { group in
             let strokes = group.map { graphic[$0] }
             return Drawing(graphic: strokes, graphicBounds: strokes.reduce(CGRect.null) { $0.union(bounds[$1]) })
@@ -739,7 +847,7 @@ private final class Analyzer {
         }
         let straightLength = drawing.graphic.filter { straight[$0] }.reduce(0) { $0 + length[$1] }
         let totalLength = drawing.graphic.reduce(0) { $0 + length[$1] }
-        let looksLikeDiagram = !labels.isEmpty || straightLength >= 0.4 * totalLength
+        let looksLikeDiagram = drawing.graphic.contains(where: networkWires.contains) || !labels.isEmpty || straightLength >= 0.4 * totalLength
         return InkBlock(kind: looksLikeDiagram ? .diagram : .drawing, bounds: bounds, strokeIDs: ids(all))
     }
 

@@ -21,23 +21,17 @@ public final class AutoChecker {
     /// What one check unit shows on the canvas (docs/auto-check.md §2, §8).
     public struct Mark: Equatable {
         public enum Kind: Equatable {
-            /// Red (error) or yellow (warning) box with 详情, 忽视 and 重新检查.
+            /// A red or yellow box with a details button.
             case issue(CheckSeverity)
-            /// Edited since it got a red / yellow box: grey dashed box; shows 重新检查 only when
-            /// it is the last modified block waiting for re-check on its page.
-            case modifiedBox(recheck: Bool)
-            /// Edited since it was checked without a box, and the last modified block waiting for
-            /// re-check on its page: only 重新检查.
-            case recheck
-            /// Not checked, not queued and not being written: a small 检查 button.
-            case check
+            /// A previously flagged region with edited ink.
+            case modifiedBox
         }
 
         public var kind: Kind
-        /// The unit's strokes (what a button acts on).
+        /// Strokes enclosed by the mark.
         public var ids: Set<UUID>
         public var bounds: CGRect
-        /// The check it refers to (issue, modifiedBox, recheck).
+        /// The verdict associated with the mark.
         public var tag: String?
     }
 
@@ -103,6 +97,7 @@ public final class AutoChecker {
         var continuable: Bool
         /// 自动重新检查 of a finished edit: handled like 重新检查 (context rebuilt), fixed pages included.
         var recheck = false
+        var rejudgingAll = false
     }
 
     /// The conversation of the current (first open) page.
@@ -469,6 +464,7 @@ public final class AutoChecker {
             queue[i].kind = .unit(ids)
             queue[i].automatic = queue[i].automatic && job.automatic
             queue[i].continuable = queue[i].continuable || job.continuable
+            queue[i].rejudgingAll = queue[i].rejudgingAll || job.rejudgingAll
             queue[i].recheck = queue[i].recheck || job.recheck
         } else if job.kind == .fullCheck, queue.contains(where: { $0.kind == .fullCheck }) {
             return
@@ -603,7 +599,7 @@ public final class AutoChecker {
             if job.automatic, case .checked = status(of: unit) { return }   // checked meanwhile (switching on)
             if let index = fixedPageIndex(of: unit) {
                 if job.automatic && !job.recheck { return }
-                try await recheckFixedPage(index, target: unit, run: run)
+                try await recheckFixedPage(index, target: unit, rejudgingAll: job.rejudgingAll, run: run)
                 return
             }
             let pages = openPages()
@@ -623,7 +619,7 @@ public final class AutoChecker {
             // 重新检查 (or 自动重新检查) of a block that has a check, other than writing on in the
             // block sent last: the page from its first edited block on, in a new conversation.
             if job.recheck || (!job.automatic && !isNew(unit) && !(job.continuable && continues(unit))) {
-                try await recheckPage(unit.ids, continuable: job.continuable, run: run)
+                try await recheckPage(unit.ids, continuable: job.continuable, rejudgingAll: job.rejudgingAll, run: run)
                 return
             }
             if conversation == nil || conversation?.conversation.isUsable == false || conversationStale
@@ -690,7 +686,7 @@ public final class AutoChecker {
     /// context is the page up to its first block without a valid verdict (checked blocks, with their
     /// verdicts); from there to the end of the page every block is judged again in one turn. The
     /// block being written is left out (it is checked when finished) unless it is the one asked about.
-    private func recheckPage(_ ids: Set<UUID>, continuable: Bool, run: Int) async throws {
+    private func recheckPage(_ ids: Set<UUID>, continuable: Bool, rejudgingAll: Bool, run: Int) async throws {
         closeConversation()
         setStage(.starting, busy: ids)
         let opened = try await service.openCheckConversation()
@@ -701,10 +697,10 @@ public final class AutoChecker {
         guard let target = resolve(ids), fixedPageIndex(of: target) == nil,
               let page = openPages().first(where: { !$0.ids.isDisjoint(with: target.ids) }) else { return }
         let writing = tracker.currentUnit(in: units)
-        let pageUnits = units(on: page).filter { $0.ids == target.ids || $0.ids != writing?.ids }
+        let pageUnits = units(on: page).filter { $0.ids == target.ids || $0.ids != writing?.ids || (rejudgingAll && !isNew($0)) }
         guard let start = pageUnits.firstIndex(where: { $0.ids == target.ids || !isChecked($0) }) else { return }
         let judge = Array(pageUnits[start...])
-        let unchanged = judge.map { $0.ids != target.ids && isChecked($0) }
+        let unchanged = judge.map { (rejudgingAll || $0.ids != target.ids) && isChecked($0) }
         let tags = judge.map { tag(for: $0) }
         let changed = zip(judge, tags).filter { !isChecked($0.0) }.map(\.1)
         stateChanged()   // tags handed out
@@ -830,7 +826,7 @@ public final class AutoChecker {
     /// Checks the units in `judge` on a page image and transcribes the page in one request
     /// (docs/auto-check.md §4.3–4.4). `replacing`: the fixed page it replaces; nil appends a new one.
     private func pageRequest(ids: Set<UUID>, rect: CGRect, pageUnits: [CheckUnit], judge: [CheckUnit],
-                             modified: [String], replacing index: Int?, run: Int) async throws {
+                             modified: [String], replacing index: Int?, preserveUnchanged: Bool = false, run: Int) async throws {
         let tags = pageUnits.map { tag(for: $0) }
         stateChanged()
         let judgeTags = judge.map { tag(for: $0) }
@@ -848,7 +844,10 @@ public final class AutoChecker {
         // A page is fixed only when every block asked about was answered.
         guard Set(judgeTags).isSubset(of: answer.checks.map(\.tag)) else { throw AutoCheckError.unreadableReply(reply) }
         for result in answer.checks {
-            if let unit = zip(judge, judgeTags).first(where: { $0.1 == result.tag })?.0 { setVerdict(result, ids: unit.ids) }
+            guard let unit = zip(judge, judgeTags).first(where: { $0.1 == result.tag })?.0 else { continue }
+            if preserveUnchanged, state.check(tagged: result.tag)?.ids == unit.ids {
+                updateVerdict(result, keepReading: false)
+            } else { setVerdict(result, ids: unit.ids) }
         }
         var markdown = answer.markdown
         if markdown.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
@@ -868,7 +867,7 @@ public final class AutoChecker {
 
     /// 检查 / 重新检查 of a block on a fixed page: the page again (§7.4), then the blocks after it
     /// from their transcriptions (§7.5). The page conversation's context is out of date afterwards.
-    private func recheckFixedPage(_ index: Int, target: CheckUnit, run: Int) async throws {
+    private func recheckFixedPage(_ index: Int, target: CheckUnit, rejudgingAll: Bool, run: Int) async throws {
         let fixed = state.pages
         let onPage = blocks.filter { AutoCheckPages.fixedPageIndex(of: $0, fixed: fixed) == index }
         let ids = onPage.reduce(into: Set<UUID>()) { $0.formUnion($1.ids) }
@@ -887,12 +886,17 @@ public final class AutoChecker {
         let judge = Array(pageUnits.suffix(from: first))
         var changed: [String] = []
         for unit in judge {
-            if unit.ids == target.ids { changed.append(tag(for: unit)); continue }
+            if unit.ids == target.ids && (!rejudgingAll || !isChecked(unit)) { changed.append(tag(for: unit)); continue }
             if case .modified(let tag) = status(of: unit) { changed.append(tag) }
         }
         let modified = changed
         try await pageRequest(ids: ids, rect: rect, pageUnits: pageUnits, judge: judge, modified: modified,
-                              replacing: index, run: run)
+                              replacing: index, preserveUnchanged: rejudgingAll, run: run)
+        if rejudgingAll {
+            // Subsequent pages have their own requests with fresh ink images.
+            closeConversation()
+            return
+        }
 
         // Later blocks: on the fixed pages after this one, and on the open pages.
         var later: [String] = []
@@ -979,7 +983,8 @@ public final class AutoChecker {
         let results = try AutoCheckReply.parseChecks(reply, expected: Set(judgeTags))
         guard Set(judgeTags).isSubset(of: results.map(\.tag)) else { throw AutoCheckError.unreadableReply(reply) }
         for result in results {
-            if let unit = zip(judge, judgeTags).first(where: { $0.1 == result.tag })?.0 { setVerdict(result, ids: unit.ids) }
+            guard let unit = zip(judge, judgeTags).first(where: { $0.1 == result.tag })?.0 else { continue }
+            setVerdict(result, ids: unit.ids)
         }
         conv.sent = tags
         conv.turns += 1
@@ -1099,14 +1104,8 @@ public final class AutoChecker {
         }
     }
 
-    private enum PageKey: Hashable {
-        case fixed(Int)
-        case open(Int)
-    }
-
     /// Units on `job`'s page that a page-level re-check will judge (manual 重新检查 or 自动重新检查,
-    /// not a new block or "接着写" continuation). Keeping them in `waiting` prevents earlier modified
-    /// blocks on the same page from flashing a 重新检查 button while the re-check waits or starts.
+    /// not a new block or "接着写" continuation). Exclude these units from the batch actions.
     private func pendingRecheckIDs(for job: Job, open: [InkPage], writing: CheckUnit?) -> Set<UUID> {
         guard case .unit(let ids) = job.kind, let target = resolve(ids) else { return [] }
         if let index = fixedPageIndex(of: target) {
@@ -1119,22 +1118,71 @@ public final class AutoChecker {
         }
         guard job.recheck || (!job.automatic && !isNew(target) && !(job.continuable && continues(target))),
               let page = open.first(where: { !$0.ids.isDisjoint(with: target.ids) }) else { return [] }
-        let pageUnits = units(on: page).filter { $0.ids == target.ids || $0.ids != writing?.ids }
+        let pageUnits = units(on: page).filter { $0.ids == target.ids || $0.ids != writing?.ids || (job.rejudgingAll && !isNew($0)) }
         guard let start = pageUnits.firstIndex(where: { $0.ids == target.ids || !isChecked($0) }) else { return [] }
         return pageUnits[start...].reduce(into: Set<UUID>()) { $0.formUnion($1.ids) }
     }
 
-    /// Only results and what needs the user stay on the canvas: blocks queued, being checked or
-    /// being written get no mark of their own (the 自动检查 menu lists them), except that a red /
-    /// yellow box stays while its block is re-checked. On each page, only the last modified block
-    /// waiting for 重新检查 shows the 重新检查 button (earlier ones that had a box keep their grey
-    /// dashed box without a button).
-    private func refreshMarks() {
-        guard state.enabled else {
-            marks = []
-            return
+    public private(set) var modifiedUnits: [CheckUnit] = []
+    public private(set) var uncheckedUnits: [CheckUnit] = []
+
+    private func schedulePages(_ candidates: [CheckUnit], individuallyOnOpenPages: Bool = false,
+                               rejudgingAll: Bool = false) {
+        let fixed = Dictionary(grouping: candidates, by: fixedPageIndex)
+        func schedule(_ unit: CheckUnit, recheck: Bool) {
+            enqueue(Job(kind: .unit(unit.ids), automatic: false, continuable: false,
+                        recheck: recheck, rejudgingAll: rejudgingAll))
         }
-        let writing = tracker.currentUnit(in: units)
+        for index in state.pages.indices {
+            if let first = fixed[index]?.first { schedule(first, recheck: true) }
+        }
+        var remaining = fixed[nil] ?? []
+        for page in openPages() {
+            let pageIDs = page.ids
+            let members = remaining.filter { !$0.ids.isDisjoint(with: pageIDs) }
+            if individuallyOnOpenPages {
+                for unit in members { schedule(unit, recheck: false) }
+            } else if let first = members.first { schedule(first, recheck: true) }
+            remaining.removeAll { !$0.ids.isDisjoint(with: pageIDs) }
+        }
+        for unit in remaining { schedule(unit, recheck: !individuallyOnOpenPages) }
+    }
+
+    @discardableResult public func recheckModified() -> Bool {
+        guard state.enabled, !modifiedUnits.isEmpty else { return false }
+        resume()
+        schedulePages(modifiedUnits)
+        displayChanged()
+        return true
+    }
+
+    @discardableResult public func checkUnchecked() -> Bool {
+        guard state.enabled, !uncheckedUnits.isEmpty else { return false }
+        resume()
+        schedulePages(uncheckedUnits, individuallyOnOpenPages: true)
+        displayChanged()
+        return true
+    }
+
+    @discardableResult public func recheckAll() -> Bool {
+        guard state.enabled, !units.isEmpty else { return false }
+        resume()
+        // Let the current request finish before retiring its conversation.
+        if task == nil { closeConversation() } else { conversationStale = true }
+        let writing = writingUnit
+        schedulePages(units.filter {
+            units.count == 1 || $0.ids != writing?.ids || !isNew($0) || fixedPageIndex(of: $0) != nil
+        }, rejudgingAll: true)
+        displayChanged()
+        return true
+    }
+
+    private func refreshMarks() {
+        modifiedUnits = []
+        uncheckedUnits = []
+        marks = []
+        guard state.enabled else { return }
+        let writing = writingUnit
         let running: [Job]
         if case .laterBlocks? = stage { running = [] } else { running = runningJob.map { [$0] } ?? [] }
         let activeJobs = running + queue
@@ -1142,105 +1190,41 @@ public final class AutoChecker {
             if case .unit = job.kind { return job.recheck || !job.automatic }
             return false
         }
-        var cachedOpen: [InkPage]?
-        func getOpenPages() -> [InkPage] {
-            if let cachedOpen { return cachedOpen }
-            let pages = openPages()
-            cachedOpen = pages
-            return pages
-        }
-
         // Switching on (fullCheck) and queued/running page re-checks: everything they will judge.
         var waiting: Set<UUID> = []
         if fullCheckRunning || queue.contains(where: { $0.kind == .fullCheck }) {
             for unit in fullCheckUnits() { waiting.formUnion(unit.ids) }
         }
         if needsPagesForJobs {
-            let open = getOpenPages()
+            let open = openPages()
             for job in activeJobs {
                 waiting.formUnion(pendingRecheckIDs(for: job, open: open, writing: writing))
             }
         }
 
-        var statuses: [AutoCheckTracker.Status] = []
-        var busyFlags: [Bool] = []
-        var skippedWriting: [Bool] = []
-        var modifiedIndices: [Int] = []
-        statuses.reserveCapacity(units.count)
-        busyFlags.reserveCapacity(units.count)
-        skippedWriting.reserveCapacity(units.count)
-
-        for (index, unit) in units.enumerated() {
+        var dashed: [String: Int] = [:]
+        for unit in units {
             let busy = isPending(unit) || !unit.ids.isDisjoint(with: waiting)
-            let status = status(of: unit)
-            let writingSkip: Bool
-            if let writing, writing.ids == unit.ids {
-                // Being written: a new block, or one written into without erasing anything checked
-                // ("接着写", re-checked automatically when writing moves on if it continues the
-                // block sent last; otherwise it then shows 重新检查).
-                if case .unchecked = status {
-                    writingSkip = true
-                } else if case .modified = status, AutoCheckTracker.grownFrom(unit, in: state.checks) != nil {
-                    writingSkip = true
-                } else {
-                    writingSkip = false
-                }
-            } else {
-                writingSkip = false
-            }
-            statuses.append(status)
-            busyFlags.append(busy)
-            skippedWriting.append(writingSkip)
-            if !writingSkip, !busy, case .modified = status {
-                modifiedIndices.append(index)
-            }
-        }
-
-        // On each page, only the last modified block (in reading order) gets the 重新检查 button.
-        var lastModifiedOnPage: Set<Int> = []
-        if modifiedIndices.count == 1 {
-            lastModifiedOnPage.insert(modifiedIndices[0])
-        } else if modifiedIndices.count > 1 {
-            let open = getOpenPages()
-            var lastByPage: [PageKey: Int] = [:]
-            for index in modifiedIndices {
-                let unit = units[index]
-                let key: PageKey
-                if let fixed = fixedPageIndex(of: unit) {
-                    key = .fixed(fixed)
-                } else if let openIndex = open.firstIndex(where: { !$0.ids.isDisjoint(with: unit.ids) }) {
-                    key = .open(openIndex)
-                } else {
-                    lastModifiedOnPage.insert(index)
-                    continue
-                }
-                lastByPage[key] = index
-            }
-            lastModifiedOnPage.formUnion(lastByPage.values)
-        }
-
-        var result: [Mark] = []
-        for (index, unit) in units.enumerated() {
-            if skippedWriting[index] { continue }
-            let busy = busyFlags[index]
-            switch statuses[index] {
+            switch status(of: unit) {
             case .unchecked:
-                if !busy { result.append(Mark(kind: .check, ids: unit.ids, bounds: unit.bounds, tag: nil)) }
+                if !busy && unit.ids != writing?.ids { uncheckedUnits.append(unit) }
             case .checked(let tag):
                 if let check = state.check(tagged: tag), let severity = check.severity, !check.dismissed {
-                    result.append(Mark(kind: .issue(severity), ids: unit.ids, bounds: unit.bounds, tag: tag))
+                    marks.append(Mark(kind: .issue(severity), ids: unit.ids, bounds: unit.bounds, tag: tag))
                 }
             case .modified(let tag):
-                if busy { continue }
-                let showRecheck = lastModifiedOnPage.contains(index)
-                if let check = state.check(tagged: tag), check.severity != nil, !check.dismissed {
-                    result.append(Mark(kind: .modifiedBox(recheck: showRecheck), ids: unit.ids, bounds: unit.bounds, tag: tag))
-                } else if showRecheck {
-                    result.append(Mark(kind: .recheck, ids: unit.ids, bounds: unit.bounds, tag: tag))
+                guard !busy, unit.ids != writing?.ids || AutoCheckTracker.grownFrom(unit, in: state.checks) == nil else { continue }
+                modifiedUnits.append(unit)
+                guard let check = state.check(tagged: tag), check.severity != nil, !check.dismissed else { continue }
+                if let index = dashed[tag] {
+                    marks[index].ids.formUnion(unit.ids)
+                    marks[index].bounds = marks[index].bounds.union(unit.bounds)
+                } else {
+                    dashed[tag] = marks.count
+                    marks.append(Mark(kind: .modifiedBox, ids: unit.ids, bounds: unit.bounds, tag: tag))
                 }
             }
         }
-        marks = result
     }
 
     private func stateChanged() {

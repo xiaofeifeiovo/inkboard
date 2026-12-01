@@ -776,6 +776,7 @@ if FileManager.default.isExecutableFile(atPath: python) {
 }
 
 print("分块：数学版式、AI 分组、真实样本 test/test.inkboard")
+checkLatexMathML()
 await runLayoutChecks()
 
 print("自动检查：核心逻辑")

@@ -190,6 +190,7 @@ func runAutoCheckerChecks() async {
     let error = [CheckIssue(severity: .error, summary: "wrong", detail: "line 1", related: ["B1"])]
     let warning = [CheckIssue(severity: .warning, summary: "subscript")]
 
+    await checkBatchMenuActions(error: error, warning: warning)
     // Pages: two blocks per page (checked here so the other tests can rely on it).
     do {
         let board = Board(strokes: (0..<4).flatMap(blockLine))
@@ -365,7 +366,7 @@ func runAutoCheckerChecks() async {
         await checker.waitUntilIdle()
         check(service.turns.count == 4 && texts(service.turns.last ?? []).contains(AutoCheckPrompts.checkBlock("B3")),
               "editing an older block sends nothing (only the block it interrupted)")
-        check(writer.mark(containing: a[0])?.kind == .modifiedBox(recheck: true), "…its yellow box turns into a grey dashed box with 重新检查")
+        check(writer.mark(containing: a[0])?.kind == .modifiedBox, "…its yellow box turns into a grey dashed box without canvas controls")
 
         // 重新检查 on the open page: a new conversation judges the page again from A (the first
         // block) on; C, being written, is left out.
@@ -407,7 +408,7 @@ func runAutoCheckerChecks() async {
         writer.write([lines[3][1]])
         await checker.waitUntilIdle()
         let before = service.log.count
-        check(writer.mark(containing: lines[0][0])?.kind == .recheck, "an edited block on a fixed page waits for 重新检查")
+        check(checker.modifiedUnits.contains { $0.ids.contains(lines[0][0].id) }, "an edited block on a fixed page waits for 重新检查")
 
         checker.check(Set(lines[0].map(\.id)))
         await checker.waitUntilIdle()
@@ -499,7 +500,7 @@ func runAutoCheckerChecks() async {
         checker.check(Set(a.map(\.id)))
         await waitForRequests(service, sent + 1)
         check(writer.mark(containing: a[0])?.kind == .issue(.error) && writer.isChecking(a[0]),
-              "a flagged block keeps its red box (and its buttons) while it is re-checked")
+              "a flagged block keeps its red box while it is re-checked")
         check(checker.checkLatest() && writer.isQueued(b[0]) && writer.mark(containing: b[0]) == nil,
               "检查最新的块 queues the block being written; it still has no mark")
         service.release()
@@ -507,7 +508,7 @@ func runAutoCheckerChecks() async {
         check(checker.checkingUnits.isEmpty && checker.queuedUnits.isEmpty && checker.stage == nil, "…both are done")
 
         writer.edit { $0.strokes.removeAll { $0.id == a.last!.id } }
-        check(writer.mark(containing: a[0])?.kind == .modifiedBox(recheck: true), "erasing in a flagged block gives it a grey dashed box")
+        check(writer.mark(containing: a[0])?.kind == .modifiedBox, "erasing in a flagged block gives it a grey dashed box")
         service.hold = true
         sent = service.log.count
         checker.check(Set(a.dropLast().map(\.id)))
@@ -521,7 +522,7 @@ func runAutoCheckerChecks() async {
 
     // Erasing the "=" turns the formula row into text, but the text row below starts at another
     // margin and a moderate gap away, so the two stay separate blocks; since both are modified on
-    // the same page, only the last modified block (B2) shows the 重新检查 button.
+    // the same page, only the last modified block (B2) is listed in the menu.
     do {
         let service = FakeCheckService()
         let checker = AutoChecker(service: service)
@@ -542,15 +543,12 @@ func runAutoCheckerChecks() async {
             if case .modified(let tag) = checker.status(of: unit) { return tag }
             return nil
         }
-        let rechecks = checker.marks.filter { $0.kind == .recheck }
-        check(modifiedTags == ["B1", "B2"] && rechecks.count == 1 && rechecks[0].tag == "B2"
-              && !rechecks[0].ids.contains(formula[0].id),
-              "two modified blocks on one page stay separate, with 重新检查 only on the last one (\(rechecks.map { $0.tag ?? "-" }))")
+        check(modifiedTags == ["B1", "B2"] && checker.modifiedUnits.count == 2 && checker.marks.isEmpty,
+              "Both modified blocks appear in the menu without canvas controls")
         checker.shutdown()
     }
 
-    // Multiple modified blocks on a page: only the last modified block on each page shows the
-    // 重新检查 button; earlier modified blocks that had a box keep the grey dashed box without one.
+    // Previously flagged blocks retain their grey outline until their page is scheduled.
     do {
         let service = FakeCheckService()
         service.issues = ["B1": error, "B3": warning, "B5": error]
@@ -572,18 +570,18 @@ func runAutoCheckerChecks() async {
         // Edit both blocks on each of the three pages (flagged + plain on every page).
         let toErase = Set(lines.map { $0.last!.id })
         writer.edit { $0.strokes.removeAll { toErase.contains($0.id) } }
-        check(writer.mark(containing: lines[0][0])?.kind == .modifiedBox(recheck: false),
+        check(writer.mark(containing: lines[0][0])?.kind == .modifiedBox,
               "earlier modified flagged block on fixed page 0 keeps its grey dashed box without a 重新检查 button")
-        check(writer.mark(containing: lines[1][0])?.kind == .recheck,
-              "last modified block on fixed page 0 shows the 重新检查 button")
-        check(writer.mark(containing: lines[2][0])?.kind == .modifiedBox(recheck: false),
+        check(checker.modifiedUnits.contains { $0.ids.contains(lines[1][0].id) },
+              "last modified block on fixed page 0 is listed in the menu")
+        check(writer.mark(containing: lines[2][0])?.kind == .modifiedBox,
               "earlier modified flagged block on fixed page 1 keeps its grey dashed box without a 重新检查 button")
-        check(writer.mark(containing: lines[3][0])?.kind == .recheck,
-              "last modified block on fixed page 1 shows the 重新检查 button")
-        check(writer.mark(containing: lines[4][0])?.kind == .modifiedBox(recheck: false),
+        check(checker.modifiedUnits.contains { $0.ids.contains(lines[3][0].id) },
+              "last modified block on fixed page 1 is listed in the menu")
+        check(writer.mark(containing: lines[4][0])?.kind == .modifiedBox,
               "earlier modified flagged block on the open page keeps its grey dashed box without a 重新检查 button")
-        check(writer.mark(containing: lines[5][0])?.kind == .recheck,
-              "last modified block on the open page shows the 重新检查 button")
+        check(checker.modifiedUnits.contains { $0.ids.contains(lines[5][0].id) },
+              "last modified block on the open page is listed in the menu")
 
         // Clicking 重新检查 on the open page's last modified block hides all modified marks on that page right away (no flash on B5).
         service.hold = true
@@ -591,8 +589,8 @@ func runAutoCheckerChecks() async {
         checker.check(Set(lines[5].dropLast().map(\.id)))
         check(writer.mark(containing: lines[4][0]) == nil && writer.mark(containing: lines[5][0]) == nil,
               "starting 重新检查 on the open page's last modified block hides the earlier modified block's mark immediately")
-        check(writer.mark(containing: lines[3][0])?.kind == .recheck,
-              "…while modified blocks on other pages keep their 重新检查 button")
+        check(checker.modifiedUnits.contains { $0.ids.contains(lines[3][0].id) },
+              "…while modified blocks on other pages remain in the menu")
         await waitForRequests(service, sent + 1)
         service.release()
         await checker.waitUntilIdle()
@@ -611,15 +609,15 @@ func runAutoCheckerChecks() async {
         check(writer.mark(containing: lines[2][0])?.kind == .issue(.warning) && writer.mark(containing: lines[3][0]) == nil,
               "…and re-checks both blocks on fixed page 1")
 
-        // Fixed page 0 still has B1 (.modifiedBox without button) and B2 (.recheck); erasing B2 moves the button back to B1.
+        // Erasing the second unit leaves the first unit available in the menu.
         let b2IDs = Set(lines[1].map(\.id))
         writer.edit { $0.strokes.removeAll { b2IDs.contains($0.id) } }
-        check(writer.mark(containing: lines[0][0])?.kind == .modifiedBox(recheck: true),
-              "erasing the last modified block moves the 重新检查 button back to the earlier modified block")
+        check(writer.mark(containing: lines[0][0])?.kind == .modifiedBox,
+              "erasing the last modified block preserves the earlier modified box")
         checker.shutdown()
     }
 
-    // Multiple open pages: each open page independently shows 重新检查 only on its last modified block.
+    // Multiple modified units on distinct open pages.
     do {
         let service = FakeCheckService()
         let checker = AutoChecker(service: service, pageOptions: smallPages)
@@ -630,9 +628,10 @@ func runAutoCheckerChecks() async {
         let erased = Set(lines.map { $0.last!.id })
         board.strokes.removeAll { erased.contains($0.id) }
         checker.boardDidChange(board)
-        let recheckTags = checker.marks.filter { $0.kind == .recheck }.compactMap(\.tag)
-        check(recheckTags == ["B2", "B4"] && checker.marks.count == 2,
-              "two open pages with two modified blocks each show one 重新检查 per page (\(recheckTags))")
+        check(checker.modifiedUnits.count == 4 && checker.marks.isEmpty && checker.recheckModified(),
+              "Modified units across two pages are available in the menu")
+        await checker.waitUntilIdle()
+        check(checker.modifiedUnits.isEmpty && !checker.recheckModified(), "Batch recheck clears modified units")
         checker.shutdown()
     }
 
@@ -647,18 +646,18 @@ func runAutoCheckerChecks() async {
         }
         var board = Board(strokes: lines.flatMap { $0 })
         checker.load(board: board, state: AutoCheckState(enabled: true, checks: checks, nextTag: 4))
-        // Edit B1 (plain) and B2 (flagged); B3 stays untouched .issue(.error) and B4 stays .unchecked (.check).
+        // Edit B1 (plain) and B2 (flagged); B3 stays untouched .issue(.error) and B4 stays unchecked.
         let erased = Set([lines[0].last!.id, lines[1].last!.id])
         board.strokes.removeAll { erased.contains($0.id) }
         checker.boardDidChange(board)
         check(checker.marks.first(where: { $0.ids.contains(lines[0][0].id) }) == nil,
               "earlier plain modified block on the same page has no mark")
-        check(checker.marks.first(where: { $0.ids.contains(lines[1][0].id) })?.kind == .modifiedBox(recheck: true),
-              "later flagged modified block on the same page gets the grey dashed box with 重新检查")
+        check(checker.marks.first(where: { $0.ids.contains(lines[1][0].id) })?.kind == .modifiedBox,
+              "later flagged modified block on the same page gets the grey dashed box without canvas controls")
         check(checker.marks.first(where: { $0.ids.contains(lines[2][0].id) })?.kind == .issue(.error),
               "following untouched issue block keeps its red box")
-        check(checker.marks.first(where: { $0.ids.contains(lines[3][0].id) })?.kind == .check,
-              "following unchecked block keeps its small 检查 button")
+        check(checker.marks.first(where: { $0.ids.contains(lines[3][0].id) }) == nil && checker.uncheckedUnits.count == 1,
+              "unchecked block is available only in the menu")
         checker.shutdown()
     }
 
@@ -682,7 +681,7 @@ func runAutoCheckerChecks() async {
         let appended = service.turns.last ?? []
         check(service.conversationsOpened == 1 && texts(appended) == [AutoCheckPrompts.checkBlock("B5")] && pngCount(appended) == 1,
               "a new block is appended to the open conversation, edited blocks are not re-sent")
-        check(writer.mark(containing: lines[1][0])?.kind == .recheck, "…and the edited block keeps its 重新检查")
+        check(checker.modifiedUnits.contains { $0.ids.contains(lines[1][0].id) }, "…and the edited block keeps its 重新检查")
 
         // 2. Conversation lost, a new block: the context is rebuilt; the edited block is shown as
         // it is now, without a verdict.
@@ -740,7 +739,7 @@ func runAutoCheckerChecks() async {
 
         writer.edit { $0.strokes.removeAll { $0.id == lines[0].last!.id } }
         await checker.waitUntilIdle()
-        check(service.log.count == sent && writer.mark(containing: lines[0][0])?.kind == .recheck,
+        check(service.log.count == sent && checker.modifiedUnits.contains { $0.ids.contains(lines[0][0].id) },
               "自动重新检查: erasing alone is not a finished edit (nothing sent yet)")
         writer.write([lines[3][1]])
         await checker.waitUntilIdle()
@@ -1156,7 +1155,7 @@ private func runLayoutChangeChecks() async {
         await checker.waitUntilIdle()
         check(service.log.count == before, "a merge with a block the user edited waits for 重新检查 (\(service.log.count - before) requests)")
         let merged = checker.units.first { $0.ids == aLeft.union(bIDs) }
-        check(merged != nil && checker.marks.contains { $0.ids == aLeft.union(bIDs) && $0.kind == .recheck },
+        check(merged != nil && checker.modifiedUnits.contains { $0.ids == aLeft.union(bIDs) },
               "…and shows 重新检查")
         check(isChecked(checker, cIDs), "a group that only changes the kind keeps the check")
         checker.shutdown()
@@ -1200,4 +1199,92 @@ private func runLayoutChangeChecks() async {
         check(service.log.count == before, "a regrouped block on a fixed page is not re-checked automatically (\(service.log.count - before))")
         checker.shutdown()
     }
+}
+
+@MainActor
+private func checkBatchMenuActions(error: [CheckIssue], warning: [CheckIssue]) async {
+    let service = FakeCheckService()
+    let checker = AutoChecker(service: service, pageOptions: smallPages)
+    let lines = (0..<6).map(blockLine)
+    let ids = lines.map { Set($0.map(\.id)) }
+    let board = Board(strokes: lines.flatMap { $0 })
+    checker.load(board: board, state: AutoCheckState())
+    check(checker.modifiedUnits.isEmpty && checker.uncheckedUnits.isEmpty && !checker.recheckAll()
+          && !checker.checkUnchecked() && !checker.recheckModified(), "Disabled checker offers no batch actions")
+    checker.setEnabled(true)
+    await checker.waitUntilIdle()
+    let initial = checker.state
+    check(initial.pages.count == 2 && initial.checks.count == 6, "Batch fixture has two fixed pages and one open page")
+    let pageRequests = { service.independents.filter { texts($0).first == AutoCheckPrompts.pageRequestIntro }.count }
+    var previousPages = pageRequests(), previousTurns = service.turns.count
+    service.issues["B6"] = error
+    var dismissed = initial
+    service.issues["B1"] = warning
+    service.issues["B5"] = warning
+    for index in dismissed.checks.indices {
+        let tag = dismissed.checks[index].tag
+        dismissed.checks[index].issues = warning
+        dismissed.checks[index].dismissed = true
+        if tag == "B6" { dismissed.checks[index].issues = [] }
+    }
+    checker.load(board: board, state: dismissed)
+    check(checker.recheckAll(), "All-checked document accepts recheck all")
+    await checker.waitUntilIdle()
+    check(pageRequests() == previousPages + 2 && service.turns.count == previousTurns + 1
+          && checker.result(tagged: "B6")?.issues == error && checker.queuedUnits.isEmpty && checker.fullCheck == nil,
+          "Recheck all rejudges every page once and applies a changed verdict")
+    check(checker.result(tagged: "B1")?.dismissed == true && checker.result(tagged: "B5")?.dismissed == true
+          && checker.result(tagged: "B6")?.dismissed == false, "Unchanged issues stay dismissed on both fixed and open pages")
+    let missing = AutoCheckState(enabled: true, checks: [], pages: initial.pages, nextTag: 1)
+    checker.load(board: board, state: missing)
+    previousPages = pageRequests()
+    previousTurns = service.turns.count
+    check(checker.uncheckedUnits.map(\.ids) == ids && checker.checkUnchecked() && checker.uncheckedUnits.isEmpty
+          && !checker.checkUnchecked(), "Unchecked menu uses reading order and suppresses every queued unit")
+    await checker.waitUntilIdle()
+    check(pageRequests() == previousPages + 2 && service.turns.count == previousTurns + 2
+          && checker.state.checks.count == 6, "Check unchecked batches fixed pages and sends each open unit")
+    var changed = board
+    let removed = Set(lines.map { $0.last!.id })
+    changed.strokes.removeAll { removed.contains($0.id) }
+    checker.load(board: changed, state: initial)
+    previousPages = pageRequests()
+    previousTurns = service.turns.count
+    check(checker.modifiedUnits.count == 6 && checker.recheckModified() && !checker.recheckModified(),
+          "One action schedules all modified units and excludes pending page suffixes")
+    await checker.waitUntilIdle()
+    check(checker.modifiedUnits.isEmpty && pageRequests() == previousPages + 2 && service.turns.count == previousTurns + 1,
+          "Recheck modified judges each affected fixed and open page once")
+    let surviving = lines[0] + lines[1]
+    let originalIDs = Set(surviving.map(\.id)).union([UUID()])
+    checker.load(board: Board(strokes: surviving), state: AutoCheckState(enabled: true, checks: [
+        BlockCheck(tag: "B1", ids: originalIDs, issues: warning)], nextTag: 2))
+    let united = checker.units.reduce(CGRect.null) { $0.union($1.bounds) }
+    check(checker.modifiedUnits.count == 2 && checker.marks.count == 1 && checker.marks.first?.kind == .modifiedBox
+          && checker.marks.first?.bounds == united && checker.marks.first?.ids == ids[0].union(ids[1]),
+          "Two surviving pieces of a flagged block share one grey box covering both")
+    let writer = Writer(checker)
+    checker.load(board: writer.board, state: AutoCheckState(enabled: true))
+    writer.write(lines[0])
+    writer.edit { $0.strokes.removeLast() }
+    check(checker.writingUnit?.ids == ids[0].subtracting([lines[0].last!.id]) && checker.uncheckedUnits.isEmpty
+          && checker.marks.isEmpty && !checker.checkUnchecked(), "Undo of the newest stroke keeps the unfinished block active")
+    check(checker.recheckAll(), "Recheck all accepts the sole unfinished block")
+    await checker.waitUntilIdle()
+    check(checker.state.checks.count == 1, "The sole unfinished block receives a verdict")
+    writer.write([lines[1][0]])
+    check(checker.recheckAll(), "A batch can start while another block is being written")
+    await checker.waitUntilIdle()
+    check(checker.state.checks.count == 1 && checker.writingUnit?.ids.contains(lines[1][0].id) == true,
+          "Recheck all skips a new writing block when other units exist")
+    service.hold = true
+    checker.checkLatest()
+    await waitForRequests(service, service.log.count + 1)
+    let pending = service.log.count
+    check(checker.recheckAll(), "A new batch can queue behind an in-flight request")
+    service.release()
+    await checker.waitUntilIdle()
+    check(checker.failureMessage == nil && service.log.count == pending + 1 && checker.queuedCount == 0,
+          "The in-flight request and queued recheck finish in sequence")
+    checker.shutdown()
 }

@@ -268,9 +268,17 @@ public struct WritingTracker: Equatable {
         didWriteUnits(stroke, units: units).first
     }
 
-    /// The unit being written: the one holding the last stroke (nil if it was erased).
+    /// The unit being written: prefer the last stroke, then the largest surviving fragment.
     public func currentUnit(in units: [CheckUnit]) -> CheckUnit? {
-        lastStroke.flatMap { last in units.first { $0.ids.contains(last) } }
+        if let lastStroke, let current = units.first(where: { $0.ids.contains(lastStroke) }) { return current }
+        guard !writingIDs.isEmpty else { return nil }
+        var best: CheckUnit?
+        var bestCount = 0
+        for unit in units {
+            let count = unit.ids.intersection(writingIDs).count
+            if count > bestCount { best = unit; bestCount = count }
+        }
+        return best
     }
 
     /// Forgets the writing (new document content loaded, 自动检查 switched off).

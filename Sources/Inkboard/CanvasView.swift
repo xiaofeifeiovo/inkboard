@@ -58,23 +58,28 @@ final class CanvasView: NSView {
     var onBoardCommit: ((_ addedStroke: UUID?) -> Void)?
 
     /// 自动检查 boxes and buttons (see AutoChecker.Mark). Only an overlay: never touches the ink.
+    // Overlay changes invalidate the whole view, not just `visibleRect`: the layer keeps cached
+    // tiles for parts scrolled out of view, and a result arriving while a block is half out of
+    // view would otherwise leave those tiles stale (a box cut in half when scrolling back).
     var autoCheckMarks: [AutoChecker.Mark] = [] {
-        didSet { if autoCheckMarks != oldValue { setNeedsDisplay(visibleRect) } }
+        didSet { if autoCheckMarks != oldValue { needsDisplay = true } }
     }
     /// Blocks highlighted while 详情 is open (the block itself and its 相关 blocks).
     var autoCheckHighlights: [(tag: String, rect: CGRect)] = [] {
-        didSet { setNeedsDisplay(visibleRect) }
+        didSet { needsDisplay = true }
     }
     /// A block picked in the 自动检查 menu: outlined, then faded out (`flashAutoCheckBlock`).
     private(set) var autoCheckFlash: (rect: CGRect, alpha: CGFloat)? {
-        didSet { setNeedsDisplay(visibleRect) }
+        didSet { needsDisplay = true }
     }
     private var autoCheckFlashTimer: Timer?
     /// A button of a mark was clicked; `rect` is the button (canvas coordinates).
     var onAutoCheckAction: ((AutoCheckAction, AutoChecker.Mark, CGRect) -> Void)?
 
+    /// The only canvas button is 详情 (on red / yellow boxes); 忽视 lives in the 详情 popover and
+    /// 检查 / 重新检查 in the toolbar's 自动检查 menu.
     enum AutoCheckAction {
-        case details, dismiss, recheck, check
+        case details
     }
 
     /// 局部转换 mode: dragging draws a box instead of using the tool; each finished box is
@@ -105,7 +110,7 @@ final class CanvasView: NSView {
     /// Pictures and ink. Pictures are drawn under all ink; the eraser and the AI conversions
     /// only deal with ink.
     private(set) var board = Board() {
-        didSet { layoutOverlay = nil }
+        didSet { if !freezesLayoutOverlay { layoutOverlay = nil } }
     }
     var strokes: [Stroke] { board.strokes }
     /// Ids of selected strokes and pictures.
@@ -185,6 +190,10 @@ final class CanvasView: NSView {
     /// Blocks and pages for 显示分块, computed when first drawn after a change; `aiLabels`: the
     /// labels ("3", "3.1") of blocks that come from an AI group.
     private var layoutOverlay: (blocks: [InkBlock], pages: [InkPage], aiLabels: Set<String>)?
+    /// Set while the eraser is dragging: the 显示分块 overlay keeps the blocks from before the
+    /// drag (only the small erased area is redrawn, so recomputing would mix new frames inside it
+    /// with old ones outside). Recomputed when the drag ends.
+    private var freezesLayoutOverlay = false
 
     // MARK: - NSView
 
@@ -252,6 +261,7 @@ final class CanvasView: NSView {
 
     /// Replaces the content without undo (used when opening the saved board).
     func load(_ newBoard: Board) {
+        freezesLayoutOverlay = false
         board = newBoard
         selection = []
         undoManager?.removeAllActions(withTarget: self)
@@ -430,6 +440,7 @@ final class CanvasView: NSView {
         case .eraser:
             clearSelection()
             var session = EraseSession(before: board, last: p)
+            freezesLayoutOverlay = true
             erase(from: p, to: p, session: &session)
             gesture = .erase(session)
 
@@ -452,7 +463,7 @@ final class CanvasView: NSView {
                 lineY: p.y, ids: ids,
                 minDelta: InkOps.minimumSpaceDelta(lineY: p.y, moving: ids, in: board),
                 movingBounds: board.bounds(of: ids)))
-            setNeedsDisplay(visibleRect)
+            needsDisplay = true
         }
     }
 
@@ -501,7 +512,7 @@ final class CanvasView: NSView {
                 let needed = session.movingBounds.maxY + session.delta + Self.canvasMargin
                 if needed > frame.height { setFrameSize(NSSize(width: frame.width, height: needed)) }
             }
-            setNeedsDisplay(visibleRect)
+            needsDisplay = true
             autoscroll(with: event)
 
         case .pan(let lastWindowPoint):
@@ -532,7 +543,11 @@ final class CanvasView: NSView {
             apply(next, actionName: "书写", addedStroke: stroke.id)
 
         case .erase(let session):
+            freezesLayoutOverlay = false
             if session.changed {
+                // Blocks and 自动检查 marks may change anywhere: redraw everything cleanly.
+                layoutOverlay = nil
+                needsDisplay = true
                 registerUndo(restoring: session.before, actionName: "擦除")
                 contentDidChange()
             }
@@ -568,7 +583,7 @@ final class CanvasView: NSView {
                 apply(InkOps.translate(board, ids: session.ids, dx: 0, dy: session.delta),
                       actionName: session.delta > 0 ? "插入空间" : "删除空间")
             }
-            setNeedsDisplay(visibleRect)
+            needsDisplay = true
 
         case .pan:
             break
@@ -661,7 +676,15 @@ final class CanvasView: NSView {
         guard let result = InkOps.erase(board.strokes, from: a, to: b, radius: radius) else { return }
         board.strokes = result.strokes
         session.changed = true
-        setNeedsDisplay(result.dirty.insetBy(dx: -2, dy: -2))
+        // A 自动检查 box (and its button) touched by the erased area is redrawn whole, so it
+        // never ends up partly redrawn.
+        var dirty = result.dirty.insetBy(dx: -2, dy: -2)
+        let mag = magnification
+        for mark in autoCheckMarks {
+            let area = autoCheckMarkArea(mark, magnification: mag)
+            if area.intersects(dirty) { dirty = dirty.union(area) }
+        }
+        setNeedsDisplay(dirty)
     }
 
     // MARK: - Panning (hold space)
@@ -723,7 +746,7 @@ final class CanvasView: NSView {
     private func apply(_ newBoard: Board, actionName: String, addedStroke: UUID? = nil) {
         let old = board
         board = newBoard
-        setNeedsDisplay(visibleRect)
+        needsDisplay = true
         registerUndo(restoring: old, actionName: actionName)
         contentDidChange(addedStroke: addedStroke)
     }
@@ -734,7 +757,7 @@ final class CanvasView: NSView {
             let current = view.board
             view.board = old
             view.selection = view.selection.intersection(old.ids)
-            view.setNeedsDisplay(view.visibleRect)
+            view.needsDisplay = true
             view.registerUndo(restoring: current, actionName: actionName)   // becomes the redo
             view.contentDidChange()
         }
@@ -743,7 +766,7 @@ final class CanvasView: NSView {
 
     private func contentDidChange(addedStroke: UUID? = nil) {
         ensureCanvasSize()
-        if Self.showsBlocks { setNeedsDisplay(visibleRect) }   // blocks can change anywhere
+        if Self.showsBlocks { needsDisplay = true }   // blocks can change anywhere
         onContentChange?()
         onBoardCommit?(addedStroke)
     }
@@ -1199,8 +1222,7 @@ extension CanvasView {
         switch mark.kind {
         case .issue(.error): return checkRed
         case .issue(.warning): return checkYellow
-        case .modifiedBox, .recheck: return checkGrey
-        case .check: return checkBlue
+        case .modifiedBox: return checkGrey
         }
     }
 
@@ -1209,18 +1231,24 @@ extension CanvasView {
         mark.bounds.insetBy(dx: -4 / mag, dy: -4 / mag)
     }
 
-    /// Buttons of a mark, right-aligned under its box; constant size on screen.
+    /// Everything a mark draws (box, outline width and buttons), padded: the area to redraw when
+    /// it changes, and the test for skipping it outside the dirty rect.
+    fileprivate func autoCheckMarkArea(_ mark: AutoChecker.Mark, magnification mag: CGFloat) -> CGRect {
+        var area = autoCheckBox(mark, magnification: mag)
+        for button in autoCheckButtons(for: mark, magnification: mag) { area = area.union(button.rect) }
+        return area.insetBy(dx: -4 / mag, dy: -4 / mag)
+    }
+
+    /// Buttons of a mark, right-aligned under its box; constant size on screen. Red / yellow
+    /// boxes have one 详情 button; a grey dashed (edited) box has none.
     fileprivate func autoCheckButtons(for mark: AutoChecker.Mark, magnification mag: CGFloat) -> [AutoCheckButton] {
         let items: [(String, AutoCheckAction)]
-        var small = false
         switch mark.kind {
-        case .issue: items = [("详情", .details), ("忽视", .dismiss), ("重新检查", .recheck)]
-        case .modifiedBox(recheck: true), .recheck: items = [("重新检查", .recheck)]
-        case .modifiedBox(recheck: false): return []
-        case .check: items = [("检查", .check)]; small = true
+        case .issue: items = [("详情", .details)]
+        case .modifiedBox: return []
         }
-        let fontSize = (small ? 10 : 11) / mag
-        let height = (small ? 16 : 19) / mag
+        let fontSize = 11 / mag
+        let height = 19 / mag
         let padX = 6 / mag, gap = 4 / mag
         let box = autoCheckBox(mark, magnification: mag)
         let color = Self.color(of: mark)
@@ -1297,9 +1325,11 @@ extension CanvasView {
             drawHighlight(flash.rect, tag: nil, color: accent.copy(alpha: flash.alpha) ?? accent, ctx: ctx, magnification: mag)
         }
 
-        for mark in autoCheckMarks {
+        for mark in autoCheckMarks where autoCheckMarkArea(mark, magnification: mag).intersects(dirtyRect) {
             let box = autoCheckBox(mark, magnification: mag)
             let color = Self.color(of: mark)
+            // Each box in its own graphics state, so a dash never leaks into the next one.
+            ctx.saveGState()
             switch mark.kind {
             case .issue:
                 ctx.setFillColor(color.copy(alpha: 0.05) ?? color)
@@ -1312,10 +1342,8 @@ extension CanvasView {
                 ctx.setLineWidth(1.5 / mag)
                 ctx.setLineDash(phase: 0, lengths: [5 / mag, 4 / mag])
                 ctx.stroke(box)
-                ctx.setLineDash(phase: 0, lengths: [])
-            case .recheck, .check:
-                break
             }
+            ctx.restoreGState()
             for button in autoCheckButtons(for: mark, magnification: mag) where button.rect.intersects(dirtyRect) {
                 let path = CGPath(roundedRect: button.rect, cornerWidth: 4 / mag, cornerHeight: 4 / mag, transform: nil)
                 ctx.addPath(path)

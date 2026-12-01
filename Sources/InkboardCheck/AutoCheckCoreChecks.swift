@@ -57,7 +57,7 @@ private func checkWritingAndPages() {
     check(AutoCheckTracker.grownFrom(unit([a]), in: checks) == nil && AutoCheckTracker.grownFrom(unit([c]), in: checks) == nil,
           "unchanged and disjoint units have no growth")
     split = tracker
-    check(split.currentUnit(in: [unit([a,b])]) == nil && split.didWrite(d, units: [unit([a,b]),unit([d])]) == unit([a,b]),
+    check(split.currentUnit(in: [unit([a]),unit([a,b])]) == unit([a,b]) && split.didWrite(d, units: [unit([a,b]),unit([d])]) == unit([a,b]),
           "after undo of last stroke, earlier surviving strokes can finish")
     check(tracker.didWrite(d, units: [unit([d])]) == nil, "a fully erased block cannot finish")
 
@@ -256,4 +256,48 @@ private func checkAgentHistory() async throws {
     let replacement = try await agent.openConversation(model: "", thoughtLevel: "")
     replacement.close()
     check(!replacement.isUsable && !idle.isUsable, "closed and replaced sessions stay unusable")
+}
+
+func checkLatexMathML() {
+    func expression(_ latex: String, _ fragments: [String]) {
+        let html = LatexMathML.mathML(from: latex, display: false)
+        let valid = (try? XMLDocument(xmlString: html, options: []))?.rootElement()?.localName == "math"
+        check(valid && fragments.allSatisfy(html.contains), "MathML structure for \(latex)")
+    }
+    expression(#"R_\phi"#, ["<msub>", "ϕ"])
+    expression(#"\mathcal{F}^{-1}(R_\phi \cdot (\mathcal{F} v_t))"#, ["ℱ", "<msup>", "<msub>", "⋅"])
+    expression(#"\frac{n-p}{p(n-1)} T^2 \sim F_{p, n-p}"#, ["<mfrac>", "<msub>", "<msup>", "∼"])
+    expression(#"\int_0^{+\infty} e^{-tx} dt"#, ["<msubsup>", "∞", "∫", "<msup>"])
+    expression(#"f'(x) = 3.14 + \operatorname*{argmin}_{x} P\left(X \middle| Y\right)"#,
+               ["<msup><mi>f</mi><mo>′", "<mn>3.14</mn>", "<munder><mo>argmin</mo>", "stretchy=\"false\">(", "stretchy=\"true\">|"])
+    expression(#"\arg\max_x \limsup_{n} \sum\nolimits_{i=1}^n x_i"#, ["arg max", "lim sup","<munder>", "<msubsup>"])
+    expression(#"\iint\limits^b_a + \bigcup_i + \prod_{j=1}^n"#, ["∬","⋃","∏","<munderover>"])
+    expression(#"\sqrt{x}+\sqrt[3]{\dfrac{a}{\tfrac b c}}"#, ["<msqrt>", "<mroot>", "<mfrac>"])
+    expression(#"\binom nk + {n \choose k} + {a \over b} + \cfrac12"#, ["linethickness=\"0\"", "<mfrac>"])
+    expression(#"\left. f\right|_0^1 + \Bigl\langle x\Bigr\rangle"#, ["stretchy=\"true\"", "⟨", "⟩","minsize=","<msubsup>"])
+    for cmd in ["hat","widehat","overline","bar","tilde","widetilde","vec","dot","ddot","overbrace","underbrace","underline"] {
+        expression("\\" + cmd + "{xy}", [cmd.hasPrefix("under") ? "<munder " : "<mover "])
+    }
+    expression(#"\cancel{a} + \text{ a   b \& <c> } + \operatorname{Var}+\mathrm{d}"#,
+               ["linear-gradient"," a   b &amp; &lt;c&gt; ","<mo>Var</mo>","mathvariant=\"normal\""])
+    expression(#"\mathcal{BFe}\mathbb{CRZ1}\mathfrak{CHa}\mathbf{Az0}\mathsf{A}\mathtt{x}\bm{\alpha}"#,
+               ["ℬ","ℱ","ℯ","ℂ","ℝ","ℤ","𝟙","ℭ","ℌ","𝔞","𝐀","𝐳","𝟎","𝖠","𝚡","𝛂"])
+    for env in ["matrix","pmatrix","bmatrix","Bmatrix","vmatrix","Vmatrix","smallmatrix","cases","aligned","align","align*","array","gathered"] {
+        let spec = env == "array" ? "{cc}" : ""
+        expression("\\begin{\(env)}\(spec)a&b\\\\c&d\\end{\(env)}", ["<mtable>","</mtd><mtd","</mtr><mtr>"])
+    }
+    expression(#"\begin{pmatrix}\begin{matrix}a&b\end{matrix} & c\\d&e\end{pmatrix}"#, ["<mo>(</mo>", "<mo>)</mo>"])
+    expression(#"\arcsin\theta\to\mathbb R\quad x\notin\emptyset\iff\neg P\,\dots\%"#, ["arcsin","θ","→","ℝ","∉","∅","⇔","¬","<mspace","…","%"])
+    expression(#"\weird{x<&} + \sqrt[3"#, [#"\weird"#,"&lt;","&amp;","<mroot>"])
+    let prose = LatexMathML.renderHTML(text: #"<&>"' \$5 and $10 or $20; $ x; $unclosed"#)
+    check(prose == #"&lt;&amp;&gt;&quot;&#39; $5 and $10 or $20; $ x; $unclosed"#, "Escaped prose, prices and unmatched delimiters")
+    check(LatexMathML.renderHTML(text: "$x$$y$").components(separatedBy: "<math ").count == 3,
+          "Adjacent inline expressions each receive their own element")
+    let malformed = #"prefix \( unmatched \(x\) suffix"#
+    check(LatexMathML.renderHTML(text: malformed).hasPrefix(#"prefix \( unmatched <math "#),
+          "An unmatched opener preserves prose before the next balanced expression")
+    let mixed = LatexMathML.renderHTML(text: "a\nb $x$ \\(y\\)\n$$z$$\n\\[w\\]\nc")
+    check(mixed.components(separatedBy: "display=\"inline\"").count == 3
+          && mixed.components(separatedBy: "display=\"block\"").count == 3
+          && mixed.components(separatedBy: "<br>").count == 2, "All four delimiters preserve prose line breaks without extra display gaps")
 }

@@ -785,16 +785,28 @@ extension MainWindowController: NSPopoverDelegate, NSMenuDelegate {
         if !checker.checkLatest() { NSSound.beep() }
     }
 
+    /// A button on the canvas: only 详情 (忽视 is in the popover, 检查 / 重新检查 in the menu).
     private func autoCheckAction(_ action: CanvasView.AutoCheckAction, mark: AutoChecker.Mark, button: CGRect) {
         switch action {
         case .details:
             guard let tag = mark.tag, let check = checker.result(tagged: tag) else { return }
             showDetails(check, mark: mark, button: button)
-        case .dismiss:
-            if let tag = mark.tag { checker.dismiss(tag: tag) }
-        case .recheck, .check:
-            checker.check(mark.ids)
         }
+    }
+
+    /// 重新检查已修改的块 in the 自动检查 menu.
+    @objc func recheckModifiedBlocks(_ sender: Any?) {
+        if !checker.recheckModified() { NSSound.beep() }
+    }
+
+    /// 检查未检查的块 in the 自动检查 menu.
+    @objc func checkUncheckedBlocks(_ sender: Any?) {
+        if !checker.checkUnchecked() { NSSound.beep() }
+    }
+
+    /// 全部重新检查 in the 自动检查 menu.
+    @objc func recheckAllBlocks(_ sender: Any?) {
+        if !checker.recheckAll() { NSSound.beep() }
     }
 
     /// 重试 in the 自动检查 menu.
@@ -847,7 +859,10 @@ extension MainWindowController: NSPopoverDelegate, NSMenuDelegate {
                 + "\n点按按钮关闭；点按箭头查看进度"
         } else {
             (symbol, color, description) = (["checkmark.seal.fill", "checkmark.circle.fill"], .controlAccentColor, "自动检查：开")
-            tip = "自动检查已打开：每写完一个块让 AI 检查错误\n点按按钮关闭；点按箭头查看状态（⇧⌘K 检查最新的块）"
+            let modified = checker.modifiedUnits.count
+            tip = "自动检查已打开：每写完一个块让 AI 检查错误"
+                + (modified > 0 ? "\n有 \(modified) 个改过的块待重新检查（点按箭头）" : "")
+                + "\n点按按钮关闭；点按箭头查看状态（⇧⌘K 检查最新的块）"
         }
         var image = Self.symbol(symbol, description: description)
         if let color {
@@ -917,6 +932,8 @@ extension MainWindowController: NSPopoverDelegate, NSMenuDelegate {
         let fullCheck = checker.fullCheck
         let failure = checker.failureMessage
         let checkingIDs = checking.map(\.ids) + queued.map(\.ids)
+        let modified = checker.modifiedUnits.filter { !checkingIDs.contains($0.ids) }
+        let unchecked = checker.uncheckedUnits.filter { !checkingIDs.contains($0.ids) }
 
         if let stage = checker.stage {
             section("正在检查")
@@ -941,8 +958,25 @@ extension MainWindowController: NSPopoverDelegate, NSMenuDelegate {
             if queuedFull > 0 { info("全部检查（\(queuedFull) 个块）", indent: 1) }
         }
 
-        if checker.stage == nil && queued.isEmpty && queuedFull == 0 && failure == nil {
+        if checker.stage == nil && queued.isEmpty && queuedFull == 0 && modified.isEmpty && unchecked.isEmpty && failure == nil {
             info("没有正在检查的块")
+        }
+
+        if !modified.isEmpty {
+            section("待重新检查（\(modified.count)）")
+            modified.forEach(block)
+            let item = menu.addItem(withTitle: "重新检查已修改的块（\(modified.count)）",
+                                    action: #selector(recheckModifiedBlocks(_:)), keyEquivalent: "")
+            item.target = self
+            item.toolTip = "从每页第一个改过的块起重新检查（会重建上下文）"
+        }
+
+        if !unchecked.isEmpty {
+            section("未检查（\(unchecked.count)）")
+            unchecked.forEach(block)
+            let item = menu.addItem(withTitle: "检查未检查的块（\(unchecked.count)）",
+                                    action: #selector(checkUncheckedBlocks(_:)), keyEquivalent: "")
+            item.target = self
         }
 
         if let writing = checker.writingUnit, !checkingIDs.contains(writing.ids),
@@ -962,6 +996,11 @@ extension MainWindowController: NSPopoverDelegate, NSMenuDelegate {
         }
 
         menu.addItem(.separator())
+        if !checker.units.isEmpty {
+            let all = menu.addItem(withTitle: "全部重新检查", action: #selector(recheckAllBlocks(_:)), keyEquivalent: "")
+            all.target = self
+            all.toolTip = "从头重新检查画板上的所有块"
+        }
         let recheck = menu.addItem(withTitle: AutoRecheckSetting.title, action: #selector(AppDelegate.toggleAutoRecheck(_:)), keyEquivalent: "")
         recheck.target = NSApp.delegate
         recheck.state = AutoRecheckSetting.isOn ? .on : .off
@@ -994,7 +1033,10 @@ extension MainWindowController: NSPopoverDelegate, NSMenuDelegate {
         popover.behavior = .transient
         popover.animates = false
         popover.delegate = self
-        popover.contentViewController = AutoCheckDetailsViewController(check: check)
+        popover.contentViewController = AutoCheckDetailsViewController(check: check) { [weak self] in
+            self?.detailsPopover?.close()
+            self?.checker.dismiss(tag: check.tag)
+        }
         detailsPopover = popover
         // The block itself and the blocks its issues point to.
         var highlights = [(tag: check.tag, rect: mark.bounds)]

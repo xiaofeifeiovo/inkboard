@@ -38,6 +38,37 @@ func runLayoutChecks() async {
         } catch { check(false, "Statistics notes failed to load: \(error)") }
     } else { print("  - skipped: \(notes.path) not found") }
 
+    for name in ["FNO", "指数函数线性组合表示幂函数"] {
+        let url = sample.deletingLastPathComponent().appendingPathComponent(name + ".inkboard")
+        do {
+            let board = try BoardStore.decode(Data(contentsOf: url))
+            let result = InkLayout.analyze(board, options: .init())
+            let blocks = result.blocks
+            func owner(_ number: Int) -> InkBlock? {
+                guard board.strokes.indices.contains(number - 1) else { return nil }
+                return blocks.first { $0.ids.contains(board.strokes[number - 1].id) }
+            }
+            check(blocks.flatMap(\.strokeIDs).count == board.strokes.count &&
+                  Set(blocks.flatMap(\.strokeIDs)) == Set(board.strokes.map(\.id)),
+                  "\(name) retains every stroke exactly once")
+            check(!blocks.contains { $0.strokeIDs.count == 1 && max($0.bounds.width,$0.bounds.height) < 0.12 * result.textHeight },
+                  "\(name) has no standalone accidental tap")
+            if name == "FNO" {
+                check(owner(10)?.kind == .diagram && owner(10)?.strokeIDs.count == 99 && owner(10) == owner(108)
+                      && owner(1)?.kind == .text && owner(1) != owner(10), "FNO flowchart and title stay separate")
+                check(owner(295)?.kind == .diagram && (295...332).allSatisfy { owner($0) == owner(295) },
+                      "Both bracketed matrices and the transformation arrow form one diagram")
+                check(owner(454)?.kind == .text && owner(454) == owner(455)
+                      && owner(454)?.lines.allSatisfy { !$0.hasFraction } == true, "Stacked underlines stay in the sentence")
+                check(owner(869)?.kind == .text, "Tall Chinese glyph stroke does not introduce a formula")
+            } else {
+                check(owner(192)?.kind == .formula && (192...208).allSatisfy { owner($0) == owner(192) },
+                      "Bounded integral, upper and lower limits, and integrand share a formula line")
+                check(owner(211)?.kind == .text, "Tall Chinese character in the conclusion remains text")
+            }
+        } catch { check(false, "Cannot inspect \(name): \(error)") }
+    }
+
     let options = InkLayout.Options(textHeight: 16)
     func blocks(_ ink: [Stroke]) -> [InkBlock] { InkLayout.analyze(Board(strokes: ink), options: options).blocks }
     let word = textLine(x: 20, baseline: 46, words: [3])
