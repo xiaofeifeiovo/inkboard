@@ -10,8 +10,6 @@ final class CanvasView: NSView {
     static let minimumCanvasSize = NSSize(width: 3000, height: 4000)
     /// Empty room kept to the right of / below the ink so the canvas can keep growing.
     private static let canvasMargin: CGFloat = 1500
-    /// Eraser radius in screen points; it stays the same size on screen at any zoom.
-    private static let eraserScreenRadius: CGFloat = 9
 
     /// Dot grid behind the ink (显示 → 显示点格). App-wide and remembered; on screen only —
     /// exports and AI images are rendered by InkRenderer and never have it.
@@ -48,9 +46,30 @@ final class CanvasView: NSView {
             onToolChange?(tool)
         }
     }
-    var penWidth: CGFloat = PenWidth.medium.value
+    var penWidth: CGFloat = ToolPreferences.penWidth.value {
+        didSet { if penWidth != oldValue { onPenStyleChange?() } }
+    }
+    var penColor: StrokeColor = ToolPreferences.penColor {
+        didSet {
+            guard penColor != oldValue else { return }
+            updateCursor()
+            onPenStyleChange?()
+        }
+    }
+    /// Eraser radius in screen points; it stays the same size on screen at any zoom.
+    var eraserScreenRadius: CGFloat = ToolPreferences.eraserRadius {
+        didSet {
+            let clamped = EraserSizePreset.clamp(eraserScreenRadius)
+            if clamped != eraserScreenRadius { eraserScreenRadius = clamped }
+            if eraserScreenRadius != oldValue { updateCursor() }
+        }
+    }
+    /// How the lasso tool picks content: a freehand loop or a rectangle.
+    var selectionMode: SelectionMode = ToolPreferences.selectionMode
 
     var onToolChange: ((Tool) -> Void)?
+    /// The pen's width or colour changed.
+    var onPenStyleChange: (() -> Void)?
     /// Called after every committed edit (and undo/redo) — used for autosave.
     var onContentChange: (() -> Void)?
     /// Also called after every committed edit (and undo/redo), with the new stroke's id when the
@@ -130,11 +149,13 @@ final class CanvasView: NSView {
         var stamper: StrokeGeometry.Stamper
         let committedPath = CGMutablePath()
         let width: CGFloat
+        let color: StrokeColor
         /// Area covered by the provisional tail at the last redraw.
         var tailRect = CGRect.null
 
-        init(width: CGFloat, smoother: StrokeSmoother) {
+        init(width: CGFloat, color: StrokeColor, smoother: StrokeSmoother) {
             self.width = width
+            self.color = color
             self.smoother = smoother
             self.stamper = StrokeGeometry.Stamper(width: width)
         }
@@ -171,6 +192,7 @@ final class CanvasView: NSView {
         case draw(LiveStroke)
         case erase(EraseSession)
         case lasso([CGPoint])
+        case rectSelect(start: CGPoint, current: CGPoint)
         case move(MoveSession)
         case resize(ResizeSession)
         case insertSpace(SpaceSession)
@@ -221,6 +243,7 @@ final class CanvasView: NSView {
             forName: NSWindow.didResignKeyNotification, object: window, queue: .main
         ) { [weak self] _ in
             self?.spaceKeyDown = false
+            self?.restoreArrowIfCanvasCursor()
         }
 
         if displayObservers.isEmpty {
@@ -433,7 +456,7 @@ final class CanvasView: NSView {
             clearSelection()
             let mag = magnification
             let smoother = StrokeSmoother(spacing: min(1, max(0.25, 1 / mag)), minInputDistance: 0.5 / mag)
-            let live = LiveStroke(width: penWidth, smoother: smoother)
+            let live = LiveStroke(width: penWidth, color: penColor, smoother: smoother)
             gesture = .draw(live)
             addSample(from: event, to: live)
 
@@ -453,7 +476,7 @@ final class CanvasView: NSView {
                 NSCursor.closedHand.set()
             } else {
                 clearSelection()
-                gesture = .lasso([p])
+                gesture = selectionMode == .rectangle ? .rectSelect(start: p, current: p) : .lasso([p])
             }
 
         case .insertSpace:
@@ -486,6 +509,12 @@ final class CanvasView: NSView {
             points.append(p)
             self.gesture = .lasso(points)
             setNeedsDisplay(InkOps.boundingRect(of: points).insetBy(dx: -4 / magnification, dy: -4 / magnification))
+            autoscroll(with: event)
+
+        case .rectSelect(let start, let oldCurrent):
+            let pad = 4 / magnification
+            setNeedsDisplay(Self.rect(from: start, to: oldCurrent).union(Self.rect(from: start, to: p)).insetBy(dx: -pad, dy: -pad))
+            self.gesture = .rectSelect(start: start, current: p)
             autoscroll(with: event)
 
         case .move(var session):
@@ -536,7 +565,7 @@ final class CanvasView: NSView {
         case .draw(let live):
             let points = live.smoother.finish()
             guard !points.isEmpty else { return }
-            let stroke = Stroke(points: points, width: live.width)
+            let stroke = Stroke(points: points, width: live.width, color: live.color)
             setNeedsDisplay(stroke.bounds.union(live.tailRect).insetBy(dx: -2, dy: -2))
             var next = board
             next.strokes.append(stroke)
@@ -562,6 +591,17 @@ final class CanvasView: NSView {
                 selection = InkOps.selection(inLasso: points, in: board)
             }
             setNeedsDisplay(area.union(selectionFrame).insetBy(dx: -8, dy: -8))
+
+        case .rectSelect(let start, let end):
+            let box = Self.rect(from: start, to: end)
+            if max(box.width, box.height) * magnification < 4 {
+                // A tap selects the stroke (or else the picture) under the pointer.
+                let hit = InkOps.hitTest(start, in: board, tolerance: 4 / magnification)
+                selection = hit.map { [$0] } ?? []
+            } else {
+                selection = InkOps.selection(inRect: box, in: board)
+            }
+            setNeedsDisplay(box.union(selectionFrame).insetBy(dx: -8, dy: -8))
 
         case .move(let session):
             if session.offset != .zero {
@@ -672,7 +712,7 @@ final class CanvasView: NSView {
     // MARK: - Eraser
 
     private func erase(from a: CGPoint, to b: CGPoint, session: inout EraseSession) {
-        let radius = Self.eraserScreenRadius / magnification
+        let radius = eraserScreenRadius / magnification
         guard let result = InkOps.erase(board.strokes, from: a, to: b, radius: radius) else { return }
         board.strokes = result.strokes
         session.changed = true
@@ -867,7 +907,7 @@ final class CanvasView: NSView {
             for point in live.smoother.tail { stamper.append(point, to: tailPath) }
             stamper.finish(in: tailPath)
             ctx.addPath(tailPath)
-            ctx.setFillColor(InkRenderer.inkColor)
+            ctx.setFillColor(live.color.cgColor)
             ctx.fillPath(using: .winding)
         }
 
@@ -884,6 +924,18 @@ final class CanvasView: NSView {
             ctx.setLineWidth(1.2 / mag)
             ctx.setLineDash(phase: 0, lengths: [4 / mag, 3 / mag])
             ctx.strokePath()
+            ctx.setLineDash(phase: 0, lengths: [])
+        }
+
+        // Rectangle marquee, drawn like the lasso outline.
+        if case .rectSelect(let start, let end) = gesture {
+            let box = Self.rect(from: start, to: end)
+            ctx.setFillColor(accent.copy(alpha: 0.06) ?? accent)
+            ctx.fill(box)
+            ctx.setStrokeColor(accent)
+            ctx.setLineWidth(1.2 / mag)
+            ctx.setLineDash(phase: 0, lengths: [4 / mag, 3 / mag])
+            ctx.stroke(box)
             ctx.setLineDash(phase: 0, lengths: [])
         }
 
@@ -1083,12 +1135,23 @@ final class CanvasView: NSView {
     /// cursor is only shown while the pointer is over the visible canvas, and when it isn't
     /// (e.g. a drag ended outside the window) a cursor we set is handed back as the arrow.
     private func updateCursor() {
-        guard let window, window.isKeyWindow else { return }
-        if isPointerOverCanvas(in: window) {
-            cursor(at: mouseLocation).set()
-        } else if Self.canvasCursors.contains(where: { $0 === NSCursor.current }) {
-            NSCursor.arrow.set()
+        guard let window, window.isKeyWindow else {
+            restoreArrowIfCanvasCursor()
+            return
         }
+        if isPointerOverCanvas(in: window) {
+            let cursor = cursor(at: mouseLocation)
+            lastCanvasCursor = cursor
+            cursor.set()
+        } else {
+            restoreArrowIfCanvasCursor()
+        }
+    }
+
+    /// Hands a cursor we set back as the arrow (a tool cursor must never stick outside the canvas).
+    private func restoreArrowIfCanvasCursor() {
+        let current = NSCursor.current
+        if current === lastCanvasCursor || Self.isCanvasCursor(current) { NSCursor.arrow.set() }
     }
 
     private func isPointerOverCanvas(in window: NSWindow) -> Bool {
@@ -1098,9 +1161,17 @@ final class CanvasView: NSView {
         return visibleRect.contains(convert(window.mouseLocationOutsideOfEventStream, from: nil))
     }
 
-    private static var canvasCursors: [NSCursor] {
-        [penCursor, eraserCursor, .crosshair, .resizeUpDown, .openHand, .closedHand,
-         diagonalResizeCursors.down, diagonalResizeCursors.up]
+    /// The last cursor `updateCursor` set over the canvas.
+    private var lastCanvasCursor: NSCursor?
+
+    private static var staticCanvasCursors: [NSCursor] {
+        [.crosshair, .resizeUpDown, .openHand, .closedHand, diagonalResizeCursors.down, diagonalResizeCursors.up]
+    }
+
+    private static func isCanvasCursor(_ cursor: NSCursor) -> Bool {
+        staticCanvasCursors.contains { $0 === cursor }
+            || penCursors.values.contains { $0 === cursor }
+            || eraserCursors.values.contains { $0 === cursor }
     }
 
     /// ↖↘ and ↗↙ cursors for picture corner handles (macOS 15+; a crosshair before that).
@@ -1125,9 +1196,9 @@ final class CanvasView: NSView {
         if isCapturingFormula { return .crosshair }
         switch activeTool {
         case .pen:
-            return Self.penCursor
+            return Self.penCursor(for: penColor)
         case .eraser:
-            return Self.eraserCursor
+            return Self.eraserCursor(for: eraserScreenRadius)
         case .lasso:
             if let point, let corner = resizeCorner(at: point) { return Self.resizeCursor(for: corner) }
             if let point, !selection.isEmpty, selectionFrame.contains(point) { return .openHand }
@@ -1137,31 +1208,54 @@ final class CanvasView: NSView {
         }
     }
 
-    private static let penCursor: NSCursor = {
-        let size = NSSize(width: 9, height: 9)
+    private static var penCursors: [StrokeColor: NSCursor] = [:]
+    private static var eraserCursors: [Int: NSCursor] = [:]
+
+    /// A dot in the pen's colour inside a white ring and a faint dark halo, so any ink colour
+    /// (even a very light one) stays visible on the white canvas.
+    private static func penCursor(for color: StrokeColor) -> NSCursor {
+        if let cursor = penCursors[color] { return cursor }
+        let size = NSSize(width: 11, height: 11)
+        let ink = color.nsColor
+        let light = color.isLight
         let image = NSImage(size: size, flipped: false) { rect in
+            NSColor(white: 0, alpha: 0.35).setFill()
+            NSBezierPath(ovalIn: rect.insetBy(dx: 0.5, dy: 0.5)).fill()
             NSColor.white.setFill()
             NSBezierPath(ovalIn: rect.insetBy(dx: 1.5, dy: 1.5)).fill()
-            NSColor.black.setFill()
-            NSBezierPath(ovalIn: rect.insetBy(dx: 3, dy: 3)).fill()
+            let dot = NSBezierPath(ovalIn: rect.insetBy(dx: 3, dy: 3))
+            ink.setFill()
+            dot.fill()
+            if light {
+                NSColor(white: 0, alpha: 0.45).setStroke()
+                dot.lineWidth = 0.75
+                dot.stroke()
+            }
             return true
         }
-        return NSCursor(image: image, hotSpot: NSPoint(x: 4.5, y: 4.5))
-    }()
+        let cursor = NSCursor(image: image, hotSpot: NSPoint(x: 5.5, y: 5.5))
+        penCursors[color] = cursor
+        return cursor
+    }
 
-    private static let eraserCursor: NSCursor = {
-        let d = eraserScreenRadius * 2 + 2
+    /// A circle the size of the eraser.
+    private static func eraserCursor(for radius: CGFloat) -> NSCursor {
+        let key = Int(radius.rounded())
+        if let cursor = eraserCursors[key] { return cursor }
+        let d = CGFloat(key) * 2 + 2
         let image = NSImage(size: NSSize(width: d, height: d), flipped: false) { rect in
             let circle = NSBezierPath(ovalIn: rect.insetBy(dx: 1, dy: 1))
-            NSColor(white: 1, alpha: 0.6).setFill()
+            NSColor(white: 1, alpha: 0.55).setFill()
             circle.fill()
-            NSColor(white: 0.35, alpha: 1).setStroke()
+            NSColor(white: 0.3, alpha: 0.95).setStroke()
             circle.lineWidth = 1
             circle.stroke()
             return true
         }
-        return NSCursor(image: image, hotSpot: NSPoint(x: d / 2, y: d / 2))
-    }()
+        let cursor = NSCursor(image: image, hotSpot: NSPoint(x: d / 2, y: d / 2))
+        eraserCursors[key] = cursor
+        return cursor
+    }
 }
 
 extension CanvasView: NSMenuItemValidation {

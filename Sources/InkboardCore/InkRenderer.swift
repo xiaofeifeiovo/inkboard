@@ -8,7 +8,7 @@ public enum InkRenderer {
     public static let inkColor = CGColor(gray: 0, alpha: 1)
 
     /// Fills the strokes intersecting `clip` (or all of them) with a single non-zero fill.
-    public static func fill(_ strokes: [Stroke], in ctx: CGContext, color: CGColor = inkColor, clip: CGRect? = nil) {
+    public static func fill(_ strokes: [Stroke], in ctx: CGContext, color: CGColor, clip: CGRect? = nil) {
         var any = false
         for stroke in strokes where clip.map({ stroke.bounds.intersects($0) }) ?? true {
             ctx.addPath(stroke.path)
@@ -17,6 +17,23 @@ public enum InkRenderer {
         guard any else { return }
         ctx.setFillColor(color)
         ctx.fillPath(using: .winding)
+    }
+
+    public static func fill(_ strokes: [Stroke], in ctx: CGContext, clip: CGRect? = nil) {
+        var pending: StrokeColor?
+        for stroke in strokes {
+            if let color = pending, color != stroke.color {
+                ctx.fillPath(using: .winding)
+                pending = nil
+            }
+            if let clip, !stroke.bounds.intersects(clip) { continue }
+            if pending == nil {
+                pending = stroke.color
+                ctx.setFillColor(stroke.color.cgColor)
+            }
+            ctx.addPath(stroke.path)
+        }
+        if pending != nil { ctx.fillPath(using: .winding) }
     }
 
     /// Draws a picture into `rect` of a y-down context (CGContext.draw alone would draw it upside down).

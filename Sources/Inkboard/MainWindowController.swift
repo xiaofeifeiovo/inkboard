@@ -4,7 +4,6 @@ import UniformTypeIdentifiers
 
 private extension NSToolbarItem.Identifier {
     static let tools = NSToolbarItem.Identifier("tools")
-    static let penWidth = NSToolbarItem.Identifier("penWidth")
     static let formula = NSToolbarItem.Identifier("formula")
     static let document = NSToolbarItem.Identifier("document")
     static let autoCheck = NSToolbarItem.Identifier("autoCheck")
@@ -15,8 +14,22 @@ private extension NSToolbarItem.Identifier {
 final class MainWindowController: NSWindowController {
     let canvas = CanvasView(frame: NSRect(origin: .zero, size: CanvasView.minimumCanvasSize))
     private let scrollView = NSScrollView()
-    private let toolControl = NSSegmentedControl()
-    private let widthControl = NSSegmentedControl()
+    /// Tool buttons in the toolbar; pen, eraser and lasso have an options popover.
+    private lazy var toolButtons: [Tool: ToolSplitButton] = Dictionary(uniqueKeysWithValues: Tool.allCases.map { tool in
+        (tool, ToolSplitButton(icon: Self.toolbarIcon(for: tool, mode: canvas.selectionMode), title: tool.title,
+                               hasDropdown: tool != .insertSpace))
+    })
+    private var toolPopover: NSPopover?
+    private var toolPopoverTool: Tool?
+    /// The last tool popover closed and when: a click on its chevron that closed it (transient
+    /// popovers close on the mouse down) must not open it again.
+    private var lastToolPopoverClose: (tool: Tool, time: TimeInterval)?
+    /// The window the shared colour panel (自定义颜色…) currently sends its colour to.
+    private static weak var colorPanelClient: MainWindowController?
+    /// 自定义颜色… opened the panel: while it stays open, it follows the main document window.
+    private static var colorPanelRequested = false
+    private var isSyncingColorPanel = false
+    private var ownsColorPanel = false
     private let formulaButton = NSButton()
     /// 自动检查 in the toolbar: the main part switches it on and off, the arrow opens `autoCheckMenu`.
     let autoCheckButton = NSComboButton()
@@ -65,10 +78,16 @@ final class MainWindowController: NSWindowController {
         setUpCanvas()
         setUpToolbar()
         setUpAutoCheck()
+        setUpColorPanelHandoff()
     }
 
     deinit {
         observers.forEach(NotificationCenter.default.removeObserver)
+        // The colour panel doesn't retain its target: never leave it pointing at a freed controller.
+        if ownsColorPanel, NSColorPanel.sharedColorPanelExists {
+            NSColorPanel.shared.setTarget(nil)
+            NSColorPanel.shared.setAction(nil)
+        }
     }
 
     /// Shows a board and its 自动检查 state (opening, 复原, browsing versions); no undo.
@@ -117,8 +136,14 @@ final class MainWindowController: NSWindowController {
         ])
         window?.contentView = container
 
-        canvas.onToolChange = { [weak self] tool in
-            self?.toolControl.selectedSegment = tool.rawValue
+        canvas.onToolChange = { [weak self] _ in
+            self?.updateToolButtons()
+        }
+        canvas.onPenStyleChange = { [weak self] in
+            guard let self else { return }
+            self.updateToolButtons()
+            (self.toolPopover?.contentViewController as? PenPopoverViewController)?
+                .update(width: self.currentPenWidth, color: self.canvas.penColor)
         }
         canvas.onCaptureModeChange = { [weak self] on in
             self?.captureModeChanged(on)
@@ -131,16 +156,38 @@ final class MainWindowController: NSWindowController {
     // MARK: - Actions (reached through the responder chain from menus and toolbar)
 
     @objc func selectTool(_ sender: Any?) {
-        let raw = (sender as? NSMenuItem)?.tag ?? (sender as? NSSegmentedControl)?.selectedSegment ?? 0
-        if let tool = Tool(rawValue: raw) { canvas.tool = tool }
+        guard let tool = Tool(rawValue: (sender as? NSMenuItem)?.tag ?? 0) else { return }
+        choose(tool)
     }
 
     @objc func selectPenWidth(_ sender: Any?) {
-        let raw = (sender as? NSMenuItem)?.tag ?? (sender as? NSSegmentedControl)?.selectedSegment ?? 1
-        guard let width = PenWidth(rawValue: raw) else { return }
-        canvas.penWidth = width.value
-        widthControl.selectedSegment = raw
-        canvas.tool = .pen
+        guard let width = PenWidth(rawValue: (sender as? NSMenuItem)?.tag ?? 1) else { return }
+        setPenWidth(width)
+    }
+
+    @objc func selectPenColor(_ sender: Any?) {
+        guard let preset = PenColorPreset(rawValue: (sender as? NSMenuItem)?.tag ?? 0) else { return }
+        setPenColor(preset.color)
+    }
+
+    @objc func selectEraserSize(_ sender: Any?) {
+        guard let preset = EraserSizePreset(rawValue: (sender as? NSMenuItem)?.tag ?? 1) else { return }
+        setEraserRadius(preset.radius)
+    }
+
+    @objc func selectSelectionMode(_ sender: Any?) {
+        guard let mode = SelectionMode(rawValue: (sender as? NSMenuItem)?.tag ?? 0) else { return }
+        setSelectionMode(mode)
+    }
+
+    /// 自定义颜色…: the shared colour panel, sending its colour to this window only.
+    @objc func showCustomPenColor(_ sender: Any?) {
+        toolPopover?.close()
+        let panel = NSColorPanel.shared
+        panel.showsAlpha = false
+        Self.colorPanelRequested = true
+        connectColorPanel()
+        panel.orderFront(nil)
     }
 
     @objc func zoomIn(_ sender: Any?) { zoom(by: 1.25) }
@@ -215,7 +262,8 @@ final class MainWindowController: NSWindowController {
 
     private func captureModeChanged(_ on: Bool) {
         formulaButton.state = on ? .on : .off
-        toolControl.selectedSegment = on ? -1 : canvas.tool.rawValue
+        if on { toolPopover?.close() }
+        updateToolButtons()
         if on {
             transcriber.prepare(for: .formula)   // start the formula backend while the user draws the box
             showCaptureHint()
@@ -568,7 +616,7 @@ extension MainWindowController: NSToolbarDelegate {
     }
 
     func toolbarDefaultItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
-        [.tools, .penWidth, .flexibleSpace, .autoCheck, .formula, .document]
+        [.tools, .flexibleSpace, .autoCheck, .formula, .document]
     }
 
     func toolbarAllowedItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
@@ -580,35 +628,20 @@ extension MainWindowController: NSToolbarDelegate {
         let item = NSToolbarItem(itemIdentifier: id)
         switch id {
         case .tools:
-            toolControl.segmentCount = Tool.allCases.count
-            toolControl.trackingMode = .selectOne
-            for tool in Tool.allCases {
-                toolControl.setImage(tool.image, forSegment: tool.rawValue)
-                toolControl.setWidth(38, forSegment: tool.rawValue)
-                toolControl.setToolTip("\(tool.title)（\(tool.shortcut.uppercased())）", forSegment: tool.rawValue)
+            // One item, so the toolbar never splits the tools apart when it gets narrow.
+            let buttons = Tool.allCases.compactMap { toolButtons[$0] }
+            for (tool, button) in toolButtons {
+                button.onMainClick = { [weak self] in self?.choose(tool) }
+                button.onChevronClick = { [weak self] in self?.toggleToolPopover(for: tool) }
             }
-            toolControl.selectedSegment = canvas.tool.rawValue
-            toolControl.target = self
-            toolControl.action = #selector(selectTool(_:))
-            item.view = toolControl
+            let stack = NSStackView(views: buttons)
+            stack.orientation = .horizontal
+            stack.spacing = 4
+            stack.alignment = .centerY
+            stack.frame.size = stack.fittingSize
+            updateToolButtons()
+            item.view = stack
             item.label = "工具"
-
-        case .penWidth:
-            widthControl.segmentCount = PenWidth.allCases.count
-            widthControl.trackingMode = .selectOne
-            for width in PenWidth.allCases {
-                let config = NSImage.SymbolConfiguration(pointSize: width.dotSize, weight: .regular)
-                let image = NSImage(systemSymbolName: "circle.fill", accessibilityDescription: width.title)?
-                    .withSymbolConfiguration(config)
-                widthControl.setImage(image, forSegment: width.rawValue)
-                widthControl.setWidth(30, forSegment: width.rawValue)
-                widthControl.setToolTip("笔宽：\(width.title)", forSegment: width.rawValue)
-            }
-            widthControl.selectedSegment = PenWidth.allCases.firstIndex { $0.value == canvas.penWidth } ?? 1
-            widthControl.target = self
-            widthControl.action = #selector(selectPenWidth(_:))
-            item.view = widthControl
-            item.label = "笔宽"
 
         case .formula:
             formulaButton.image = Self.symbol(["x.squareroot", "function"], description: "局部转换")
@@ -667,10 +700,23 @@ extension MainWindowController: NSMenuItemValidation {
     func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
         switch menuItem.action {
         case #selector(selectTool(_:)):
-            menuItem.state = menuItem.tag == canvas.tool.rawValue ? .on : .off
+            menuItem.state = !canvas.isCapturingFormula && menuItem.tag == canvas.tool.rawValue ? .on : .off
             return true
         case #selector(selectPenWidth(_:)):
-            menuItem.state = PenWidth(rawValue: menuItem.tag)?.value == canvas.penWidth ? .on : .off
+            menuItem.state = PenWidth(rawValue: menuItem.tag) == PenWidth.matching(canvas.penWidth) ? .on : .off
+            return true
+        case #selector(selectPenColor(_:)):
+            menuItem.state = PenColorPreset(rawValue: menuItem.tag)?.color == canvas.penColor ? .on : .off
+            return true
+        case #selector(showCustomPenColor(_:)):
+            menuItem.state = PenColorPreset.matching(canvas.penColor) == nil ? .on : .off
+            return true
+        case #selector(selectEraserSize(_:)):
+            let preset = EraserSizePreset.matching(canvas.eraserScreenRadius)
+            menuItem.state = preset != nil && preset?.rawValue == menuItem.tag ? .on : .off
+            return true
+        case #selector(selectSelectionMode(_:)):
+            menuItem.state = menuItem.tag == canvas.selectionMode.rawValue ? .on : .off
             return true
         case #selector(exportPNG(_:)), #selector(exportPDF(_:)), #selector(clearBoard(_:)):
             return !canvas.board.isEmpty
@@ -1048,9 +1094,199 @@ extension MainWindowController: NSPopoverDelegate, NSMenuDelegate {
         popover.show(relativeTo: button, of: canvas, preferredEdge: .maxY)
     }
 
+    func popoverWillClose(_ notification: Notification) {
+        // Tool popovers: forgotten right away, so a click on the chevron that closed one
+        // (transient popovers close on mouse down) doesn't find it still open.
+        if let popover = notification.object as? NSPopover, popover === toolPopover { toolPopoverDidClose() }
+    }
+
     func popoverDidClose(_ notification: Notification) {
         guard (notification.object as? NSPopover) === detailsPopover else { return }
         detailsPopover = nil
         canvas.autoCheckHighlights = []
+    }
+}
+
+// MARK: - Tools (toolbar buttons, option popovers, colour panel)
+
+extension MainWindowController {
+    private var currentPenWidth: PenWidth { PenWidth.matching(canvas.penWidth) ?? .medium }
+
+    /// Picks a tool (even the current one: that ends 局部转换) and gives the keys back to the canvas.
+    private func choose(_ tool: Tool) {
+        toolPopover?.close()
+        canvas.tool = tool
+        window?.makeFirstResponder(canvas)
+        updateToolButtons()
+    }
+
+    private func setPenWidth(_ width: PenWidth) {
+        canvas.penWidth = width.value
+        ToolPreferences.penWidth = width
+        canvas.tool = .pen
+        updateToolButtons()
+    }
+
+    private func setPenColor(_ color: StrokeColor, fromColorPanel: Bool = false) {
+        canvas.penColor = color
+        ToolPreferences.penColor = color
+        canvas.tool = .pen
+        updateToolButtons()
+        if !fromColorPanel, ownsColorPanel, NSColorPanel.shared.isVisible { syncColorPanel() }
+    }
+
+    private func setEraserRadius(_ radius: CGFloat) {
+        canvas.eraserScreenRadius = EraserSizePreset.clamp(radius.rounded())
+        ToolPreferences.eraserRadius = canvas.eraserScreenRadius
+        canvas.tool = .eraser
+        updateToolButtons()
+        (toolPopover?.contentViewController as? EraserPopoverViewController)?.update(radius: canvas.eraserScreenRadius)
+    }
+
+    private func setSelectionMode(_ mode: SelectionMode) {
+        canvas.selectionMode = mode
+        ToolPreferences.selectionMode = mode
+        canvas.tool = .lasso
+        updateToolButtons()
+    }
+
+    /// Selection state, icons and tooltips of the tool buttons. While 局部转换 is on no tool is shown active.
+    private func updateToolButtons() {
+        for (tool, button) in toolButtons {
+            button.isSelected = !canvas.isCapturingFormula && canvas.tool == tool
+            button.isPopoverShown = toolPopover != nil && toolPopoverTool == tool
+            button.toolTip = toolTip(for: tool)
+        }
+        toolButtons[.pen]?.penColorIndicator = canvas.penColor
+        toolButtons[.lasso]?.iconImage = Self.toolbarIcon(for: .lasso, mode: canvas.selectionMode)
+    }
+
+    private func toolTip(for tool: Tool) -> String {
+        switch tool {
+        case .pen:
+            let color = PenColorPreset.matching(canvas.penColor)?.title ?? "自定义颜色"
+            return "钢笔：\(currentPenWidth.title) · \(color)（P）"
+        case .eraser:
+            let radius = Int(canvas.eraserScreenRadius.rounded())
+            if let preset = EraserSizePreset.matching(canvas.eraserScreenRadius) {
+                return "橡皮擦：\(preset.title) · \(radius) pt（E）"
+            }
+            return "橡皮擦：\(radius) pt（E）"
+        case .lasso:
+            return "套索选择：\(canvas.selectionMode.title)（L）"
+        case .insertSpace:
+            return "插入空间（S）"
+        }
+    }
+
+    private static func toolbarIcon(for tool: Tool, mode: SelectionMode) -> NSImage {
+        let image = tool == .lasso ? mode.image : tool.image
+        return image.withSymbolConfiguration(NSImage.SymbolConfiguration(pointSize: 15, weight: .regular)) ?? image
+    }
+
+    // MARK: Popovers
+
+    private func toggleToolPopover(for tool: Tool) {
+        if let popover = toolPopover {
+            let same = toolPopoverTool == tool
+            popover.close()
+            if same { return }
+        } else if let last = lastToolPopoverClose, last.tool == tool,
+                  ProcessInfo.processInfo.systemUptime - last.time < 0.3 {
+            // This click already closed the popover (transient popovers close on mouse down).
+            return
+        }
+        guard let button = toolButtons[tool], let controller = popoverController(for: tool) else { return }
+        let popover = NSPopover()
+        popover.behavior = .transient
+        popover.animates = true
+        popover.delegate = self
+        popover.contentViewController = controller
+        toolPopover = popover
+        toolPopoverTool = tool
+        updateToolButtons()
+        popover.show(relativeTo: button.popoverAnchor, of: button, preferredEdge: .maxY)
+    }
+
+    private func popoverController(for tool: Tool) -> NSViewController? {
+        switch tool {
+        case .pen:
+            return PenPopoverViewController(
+                width: currentPenWidth, color: canvas.penColor,
+                onWidth: { [weak self] in self?.setPenWidth($0) },
+                onColor: { [weak self] in self?.setPenColor($0) },
+                onCustomColor: { [weak self] in self?.showCustomPenColor(nil) })
+        case .eraser:
+            return EraserPopoverViewController(radius: canvas.eraserScreenRadius) { [weak self] in
+                self?.setEraserRadius($0)
+            }
+        case .lasso:
+            return LassoPopoverViewController(mode: canvas.selectionMode) { [weak self] mode in
+                self?.setSelectionMode(mode)
+                self?.toolPopover?.close()
+            }
+        case .insertSpace:
+            return nil
+        }
+    }
+
+    private func toolPopoverDidClose() {
+        if let tool = toolPopoverTool { lastToolPopoverClose = (tool, ProcessInfo.processInfo.systemUptime) }
+        toolPopover = nil
+        toolPopoverTool = nil
+        updateToolButtons()
+        if window?.isKeyWindow == true { window?.makeFirstResponder(canvas) }
+    }
+
+    // MARK: Colour panel (自定义颜色…)
+
+    /// Called once from `init`: hands the colour panel over when another document window becomes
+    /// main, and disconnects it when this window closes.
+    func setUpColorPanelHandoff() {
+        guard let window else { return }
+        observers.append(NotificationCenter.default.addObserver(
+            forName: NSWindow.didBecomeMainNotification, object: window, queue: .main
+        ) { [weak self] _ in
+            guard let self, Self.colorPanelRequested, Self.colorPanelClient !== self,
+                  NSColorPanel.sharedColorPanelExists, NSColorPanel.shared.isVisible else { return }
+            self.connectColorPanel()
+        })
+        observers.append(NotificationCenter.default.addObserver(
+            forName: NSWindow.willCloseNotification, object: window, queue: .main
+        ) { [weak self] _ in
+            self?.disconnectColorPanel()
+        })
+    }
+
+    private func connectColorPanel() {
+        Self.colorPanelClient?.ownsColorPanel = false
+        Self.colorPanelClient = self
+        ownsColorPanel = true
+        let panel = NSColorPanel.shared
+        panel.setTarget(self)
+        panel.setAction(#selector(colorPanelChanged(_:)))
+        syncColorPanel()
+    }
+
+    private func syncColorPanel() {
+        isSyncingColorPanel = true
+        NSColorPanel.shared.color = canvas.penColor.nsColor
+        isSyncingColorPanel = false
+    }
+
+    func disconnectColorPanel() {
+        guard ownsColorPanel else { return }
+        ownsColorPanel = false
+        if Self.colorPanelClient === self { Self.colorPanelClient = nil }
+        let panel = NSColorPanel.shared
+        panel.setTarget(nil)
+        panel.setAction(nil)
+    }
+
+    @objc private func colorPanelChanged(_ sender: NSColorPanel) {
+        guard !isSyncingColorPanel, ownsColorPanel, window?.isVisible == true else { return }
+        let color = StrokeColor(nsColor: sender.color)
+        guard color != canvas.penColor || canvas.tool != .pen || canvas.isCapturingFormula else { return }
+        setPenColor(color, fromColorPanel: true)
     }
 }

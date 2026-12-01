@@ -58,9 +58,12 @@ do {
 
 print("Eraser")
 do {
-    let s = penStroke(line(from: CGPoint(x: 0, y: 0), to: CGPoint(x: 100, y: 0), samples: 20))
+    let color = StrokeColor(red: 165, green: 30, blue: 104, alpha: 97)
+    let s = Stroke(points: hline(0, 100, y: 0).points, width: 3, color: color)
     let cut = InkOps.erase([s], from: CGPoint(x: 50, y: -20), to: CGPoint(x: 50, y: 20), radius: 5)
     check(cut?.strokes.count == 2, "erasing the middle splits the stroke in two")
+    check(cut?.strokes.map(\.color) == [color, color], "both surviving strokes retain their RGBA color")
+    check(s.translated(dx: 12, dy: -4).color == color, "translating ink keeps its color")
     let miss = InkOps.erase([s], from: CGPoint(x: 50, y: 30), to: CGPoint(x: 60, y: 30), radius: 5)
     check(miss == nil, "erasing empty space changes nothing")
     let all = InkOps.erase([s], from: CGPoint(x: -10, y: 0), to: CGPoint(x: 110, y: 0), radius: 5)
@@ -75,6 +78,18 @@ do {
     let lasso = [CGPoint(x: 0, y: 0), CGPoint(x: 100, y: 0), CGPoint(x: 100, y: 100), CGPoint(x: 0, y: 100)]
     let selected = InkOps.strokes(inLasso: lasso, from: [inside, outside, crossing])
     check(selected == [inside.id], "selects strokes mostly inside the lasso only")
+    let rect = CGRect(x: 0, y: 0, width: 100, height: 100)
+    let board = Board(strokes: [inside, outside, crossing])
+    check(InkOps.selection(inRect: rect, in: board) == InkOps.selection(inLasso: lasso, in: board),
+          "rectangular marquee and lasso agree on inside, outside, and crossing strokes")
+    let reversed = CGRect(x: 100, y: 100, width: -100, height: -100)
+    check(InkOps.strokes(inRect: reversed, from: board.strokes, threshold: 0.1) == [inside.id, crossing.id],
+          "backwards drag and custom threshold include the crossing stroke")
+    let dot = Stroke(points: [InkPoint(x: 100, y: 100, pressure: 1)], width: 3)
+    check(InkOps.strokes(inRect: rect, from: [dot]) == [dot.id], "the right and bottom edges include dot centers")
+    for empty in [CGRect.null, CGRect(x: 100, y: 0, width: 0, height: 100), CGRect(x: 0, y: 100, width: 100, height: 0)] {
+        check(InkOps.strokes(inRect: empty, from: [dot]).isEmpty, "a zero-area or null marquee selects no strokes")
+    }
     check(InkOps.hitTest(CGPoint(x: 30, y: 25), in: [inside, outside], tolerance: 3) == inside.id, "tap hit-tests a stroke")
 }
 
@@ -92,6 +107,37 @@ do {
 }
 
 print("Persistence")
+do {
+    let opaque = StrokeColor(red: 0, green: 171, blue: 205)
+    let translucent = StrokeColor(red: 0, green: 171, blue: 205, alpha: 15)
+    check(StrokeColor(hex: " \n#00aBcD\t") == opaque && StrokeColor(hex: "00abcd0f") == translucent,
+          "parses trimmed six and eight digit hex colors with optional hash")
+    check(opaque.hexString == "#00ABCD" && translucent.hexString == "#00ABCD0F" &&
+          StrokeColor(hex: translucent.hexString) == translucent, "hex output is canonical and round trips")
+    check(StrokeColor(hex: "#000000ff") == .black && StrokeColor.black.hexString == "#000000", "opaque black is canonical")
+    for invalid in ["", "#abc", "#1234567", "#123456789", "##123456", "+12345", "00 011", "FFFFFG", "１２３４５６"] {
+        check(StrokeColor(hex: invalid) == nil, "rejects invalid hex input \(invalid)")
+    }
+    let black = hline(0, 20, y: 10)
+    let ink = Stroke(points: black.points, width: 4, color: translucent)
+    let data = try BoardStore.encode(Board(strokes: [black, ink]))
+    let back = try BoardStore.decode(data)
+    check(back.strokes.map(\.color) == [.black, translucent], "stored strokes retain their individual colors")
+    let file = try JSONSerialization.jsonObject(with: data) as? [String: Any]
+    let records = file?["strokes"] as? [[String: Any]]
+    check(file?["version"] as? Int == 2 && records?.count == 2 && records?.first?["color"] == nil &&
+          records?.last?["color"] as? String == translucent.hexString, "version 2 stores only non-black stroke colors")
+    var record: [String: Any] = ["id": ink.id.uuidString, "width": 3, "points": [1, 2, 0.5]]
+    for version in [1, 2] {
+        let legacy = try JSONSerialization.data(withJSONObject: ["version": version, "strokes": [record]])
+        check(try BoardStore.decode(legacy).strokes.map(\.color) == [.black], "legacy v\(version) ink is black")
+    }
+    record["color"] = "broken"
+    let invalid = try JSONSerialization.data(withJSONObject: ["version": 2, "strokes": [record]])
+    check(try BoardStore.decode(invalid).strokes.map(\.color) == [.black], "malformed color falls back to black")
+} catch {
+    check(false, "color persistence threw \(error)")
+}
 do {
     let s = penStroke(line(from: CGPoint(x: 0, y: 0), to: CGPoint(x: 30, y: 40), samples: 6))
     let data = try BoardStore.encode(Board(strokes: [s]))
@@ -164,6 +210,13 @@ do {
 
     let around = [CGPoint(x: 90, y: 90), CGPoint(x: 210, y: 90), CGPoint(x: 210, y: 160), CGPoint(x: 90, y: 160)]
     check(InkOps.selection(inLasso: around, in: board) == [ink.id, picture.id], "the lasso selects pictures and ink together")
+    check(InkOps.selection(inRect: picture.frame, in: board) == InkOps.selection(inLasso: around, in: board),
+          "a marquee selects enclosed pictures and ink together")
+    let half = CGRect(x: 100, y: 100, width: 50, height: 50)
+    check(InkOps.selection(inRect: half, in: board).contains(picture.id), "exactly half a picture is sufficient")
+    check(!InkOps.selection(inRect: half.insetBy(dx: 0.5, dy: 0), in: board).contains(picture.id),
+          "49 percent of a picture is insufficient")
+    check(InkOps.selection(inRect: .zero, in: board, threshold: 0).isEmpty, "empty marquee selects no items")
     let edge = [CGPoint(x: 90, y: 90), CGPoint(x: 130, y: 90), CGPoint(x: 130, y: 160), CGPoint(x: 90, y: 160)]
     check(!InkOps.selection(inLasso: edge, in: board).contains(picture.id), "a picture mostly outside the lasso isn't selected")
 
@@ -205,6 +258,35 @@ do {
 }
 
 print("PDF export")
+do {
+    let red = StrokeColor(red: 255, green: 0, blue: 0)
+    let blue = StrokeColor(red: 0, green: 0, blue: 255)
+    func coloredLine(_ start: CGFloat, _ end: CGFloat, _ color: StrokeColor) -> Stroke {
+        Stroke(points: hline(start, end, y: 30).points, width: 12, color: color)
+    }
+    let board = Board(strokes: [coloredLine(10, 90, red), coloredLine(35, 85, blue), coloredLine(60, 80, red)])
+    func checkLayers(_ pixels: Pixels, origin: CGPoint, scale: CGFloat, format: String) {
+        func column(_ x: CGFloat) -> Int { Int(origin.x + x * scale) }
+        let row = Int(origin.y + 30 * scale)
+        check(pixels.isRed(column(20), row) && pixels.isBlue(column(45), row) && pixels.isRed(column(70), row),
+              "\(format) preserves red, blue-over-red, and red-over-blue ink")
+    }
+    let rect = CGRect(x: 0, y: 0, width: 100, height: 60)
+    if let image = InkRenderer.renderImage(board, rect: rect, scale: 1), let png = InkRenderer.pngData(image),
+       let source = CGImageSourceCreateWithData(png as CFData, nil), let decoded = CGImageSourceCreateImageAtIndex(source, 0, nil) {
+        checkLayers(Pixels(decoded), origin: .zero, scale: 1, format: "PNG")
+    } else { check(false, "colored PNG export") }
+    var options = PDFExport.Options()
+    options.pageSize = CGSize(width: 160, height: 160)
+    options.margin = 10
+    options.minWidth = 120
+    if let layout = PDFExport.layout(board, options: options).first, layout.ids == board.ids,
+       let document = PDFExport.data(board, options: options).flatMap(pdfDocument), let page = document.page(at: 1) {
+        let origin = CGPoint(x: options.margin - layout.rect.minX * layout.scale,
+                             y: options.margin - layout.rect.minY * layout.scale)
+        checkLayers(Pixels(rasterize(page)), origin: origin, scale: layout.scale, format: "PDF")
+    } else { check(false, "colored PDF export") }
+}
 do {
     // 15 paragraphs of 4 lines, a blank line apart.
     let board = Board(strokes: (0..<15).flatMap { paragraph(x: 20, top: 20 + CGFloat($0) * 5 * 34, lines: 4) })

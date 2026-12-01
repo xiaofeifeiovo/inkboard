@@ -40,7 +40,7 @@ public enum InkOps {
             // Split into runs of surviving points.
             var run: [InkPoint] = []
             func flush() {
-                if run.count >= 2 { result.append(Stroke(points: run, width: stroke.width)) }
+                if run.count >= 2 { result.append(Stroke(points: run, width: stroke.width, color: stroke.color)) }
                 run.removeAll(keepingCapacity: true)
             }
             for (point, kept) in zip(stroke.points, keep) {
@@ -59,14 +59,51 @@ public enum InkOps {
         let lassoBounds = boundingRect(of: polygon)
         var selected = Set<UUID>()
         for stroke in strokes where stroke.bounds.intersects(lassoBounds) {
-            let step = max(1, stroke.points.count / 200)   // sample long strokes
-            var inside = 0, total = 0
-            for i in stride(from: 0, to: stroke.points.count, by: step) {
-                total += 1
-                if contains(polygon, stroke.points[i].location) { inside += 1 }
-            }
-            if total > 0, CGFloat(inside) / CGFloat(total) >= threshold {
+            if fractionInside(stroke, { contains(polygon, $0) }) >= threshold {
                 selected.insert(stroke.id)
+            }
+        }
+        return selected
+    }
+
+    private static func fractionInside(_ stroke: Stroke, _ containsPoint: (CGPoint) -> Bool) -> CGFloat {
+        let step = max(1, stroke.points.count / 200)
+        var inside = 0, total = 0
+        for i in stride(from: 0, to: stroke.points.count, by: step) {
+            total += 1
+            if containsPoint(stroke.points[i].location) { inside += 1 }
+        }
+        return CGFloat(inside) / CGFloat(total)
+    }
+
+    private static func contains(_ rect: CGRect, _ p: CGPoint) -> Bool {
+        p.x >= rect.minX && p.x <= rect.maxX && p.y >= rect.minY && p.y <= rect.maxY
+    }
+
+    public static func strokes(inRect rect: CGRect, from strokes: [Stroke], threshold: CGFloat = 0.5) -> Set<UUID> {
+        let r = rect.standardized
+        guard !r.isNull, r.width > 0, r.height > 0 else { return [] }
+        var selected = Set<UUID>()
+        for stroke in strokes {
+            let b = stroke.bounds
+            if b.maxX < r.minX || b.minX > r.maxX || b.maxY < r.minY || b.minY > r.maxY { continue }
+            let enclosed = b.minX >= r.minX && b.maxX <= r.maxX && b.minY >= r.minY && b.maxY <= r.maxY
+            if enclosed || fractionInside(stroke, { contains(r, $0) }) >= threshold {
+                selected.insert(stroke.id)
+            }
+        }
+        return selected
+    }
+
+    public static func selection(inRect rect: CGRect, in board: Board, threshold: CGFloat = 0.5) -> Set<UUID> {
+        let r = rect.standardized
+        guard !r.isNull, r.width > 0, r.height > 0 else { return [] }
+        var selected = strokes(inRect: r, from: board.strokes, threshold: threshold)
+        for image in board.images {
+            let inter = image.frame.intersection(r)
+            let area = image.frame.width * image.frame.height
+            if !inter.isNull, !inter.isEmpty, area > 0, inter.width * inter.height / area >= threshold {
+                selected.insert(image.id)
             }
         }
         return selected

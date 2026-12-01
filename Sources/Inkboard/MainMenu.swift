@@ -74,10 +74,34 @@ enum MainMenu {
                 item.tag = tool.rawValue
             }
             menu.addItem(.separator())
-            for width in PenWidth.allCases {
-                let item = menu.addItem(withTitle: "笔宽：\(width.title)",
-                                        action: #selector(MainWindowController.selectPenWidth(_:)), keyEquivalent: "")
-                item.tag = width.rawValue
+            menu.addSubmenu("笔宽") { widths in
+                for width in PenWidth.allCases {
+                    widths.addItem(withTitle: width.title, action: #selector(MainWindowController.selectPenWidth(_:)),
+                                   keyEquivalent: "").tag = width.rawValue
+                }
+            }
+            menu.addSubmenu("钢笔颜色") { colors in
+                for preset in PenColorPreset.allCases {
+                    let item = colors.addItem(withTitle: preset.title, action: #selector(MainWindowController.selectPenColor(_:)),
+                                              keyEquivalent: "")
+                    item.tag = preset.rawValue
+                    item.image = ToolGraphics.colorDotImage(preset.color)
+                }
+                colors.addItem(.separator())
+                colors.addItem(withTitle: "自定义颜色…", action: #selector(MainWindowController.showCustomPenColor(_:)),
+                               keyEquivalent: "")
+            }
+            menu.addSubmenu("橡皮擦大小") { sizes in
+                for preset in EraserSizePreset.allCases {
+                    sizes.addItem(withTitle: "\(preset.title)（\(Int(preset.radius)) pt）",
+                                  action: #selector(MainWindowController.selectEraserSize(_:)), keyEquivalent: "").tag = preset.rawValue
+                }
+            }
+            menu.addSubmenu("套索方式") { modes in
+                for mode in SelectionMode.allCases {
+                    modes.addItem(withTitle: mode.title, action: #selector(MainWindowController.selectSelectionMode(_:)),
+                                  keyEquivalent: "").tag = mode.rawValue
+                }
             }
             menu.addItem(.separator())
             menu.addItem(withTitle: "按住空格拖动可平移画布", action: nil, keyEquivalent: "").isEnabled = false

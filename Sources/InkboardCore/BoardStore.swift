@@ -22,6 +22,7 @@ public enum BoardStore {
         var id: UUID
         var width: Double
         var points: [Double]
+        var color: String?
     }
 
     struct ImageRecord: Codable {
@@ -45,7 +46,8 @@ public enum BoardStore {
         let strokes = board.strokes.map { stroke in
             Record(id: stroke.id,
                    width: Double(stroke.width),
-                   points: stroke.points.flatMap { [r($0.x), r($0.y), r($0.pressure)] })
+                   points: stroke.points.flatMap { [r($0.x), r($0.y), r($0.pressure)] },
+                   color: stroke.color == .black ? nil : stroke.color.hexString)
         }
         let images = board.images.map { image in
             ImageRecord(id: image.id,
@@ -71,7 +73,8 @@ public enum BoardStore {
             let points = stride(from: 0, to: flat.count - 2, by: 3).map {
                 InkPoint(x: flat[$0], y: flat[$0 + 1], pressure: flat[$0 + 2])
             }
-            return Stroke(id: record.id, points: points, width: record.width)
+            let color = record.color.flatMap(StrokeColor.init(hex:)) ?? .black
+            return Stroke(id: record.id, points: points, width: record.width, color: color)
         }
         let images = (file.images ?? []).compactMap { record -> BoardImage? in
             let f = record.frame
