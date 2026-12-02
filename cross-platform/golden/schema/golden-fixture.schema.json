@@ -1,0 +1,958 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Swift oracle test vectors",
+  "oneOf": [
+    {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/real"
+      },
+      "minItems": 5,
+      "maxItems": 5
+    },
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "layouts": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "name": {
+                "type": "string"
+              },
+              "board": {
+                "$ref": "inkboard-v2.schema.json"
+              },
+              "useGroups": {
+                "type": "boolean"
+              },
+              "layout": {
+                "$ref": "#/$defs/layout"
+              }
+            },
+            "required": [
+              "name",
+              "board",
+              "useGroups",
+              "layout"
+            ]
+          }
+        },
+        "radii": {
+          "type": "array",
+          "items": {
+            "type": "array",
+            "prefixItems": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              }
+            ],
+            "items": false,
+            "minItems": 3
+          }
+        },
+        "geometry": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "width": {
+                "type": "number"
+              },
+              "input": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/inkPoint"
+                }
+              },
+              "bounds": {
+                "$ref": "#/$defs/rect"
+              },
+              "commands": {
+                "type": "array",
+                "items": {
+                  "type": "number"
+                }
+              }
+            },
+            "required": [
+              "width",
+              "input",
+              "bounds",
+              "commands"
+            ]
+          }
+        },
+        "smoother": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "input": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/inkPoint"
+                }
+              },
+              "steps": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "added": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/$defs/inkPoint"
+                      }
+                    },
+                    "tail": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/$defs/inkPoint"
+                      }
+                    },
+                    "output": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/$defs/inkPoint"
+                      }
+                    }
+                  },
+                  "required": [
+                    "added",
+                    "tail",
+                    "output"
+                  ]
+                }
+              },
+              "finish": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/inkPoint"
+                }
+              }
+            },
+            "required": [
+              "input",
+              "steps",
+              "finish"
+            ]
+          }
+        },
+        "ops": {
+          "$ref": "#/$defs/ops"
+        },
+        "store": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "input": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "version": {
+                    "enum": [
+                      1,
+                      2
+                    ]
+                  },
+                  "strokes": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "properties": {
+                        "id": {
+                          "$ref": "#/$defs/id"
+                        },
+                        "width": {
+                          "type": "number"
+                        },
+                        "points": {
+                          "type": "array",
+                          "items": {
+                            "type": "number"
+                          }
+                        },
+                        "color": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "width",
+                        "points"
+                      ]
+                    }
+                  },
+                  "images": {
+                    "type": "array",
+                    "items": {
+                      "$ref": "#/$defs/image"
+                    }
+                  },
+                  "labels": {
+                    "type": "array",
+                    "items": {
+                      "$ref": "#/$defs/label"
+                    }
+                  },
+                  "groups": {
+                    "type": "array",
+                    "items": {
+                      "$ref": "#/$defs/group"
+                    }
+                  },
+                  "autoCheck": {
+                    "$ref": "#/$defs/autoCheck"
+                  }
+                },
+                "required": [
+                  "version",
+                  "strokes"
+                ]
+              },
+              "expected": {
+                "$ref": "inkboard-v2.schema.json"
+              }
+            },
+            "required": [
+              "input",
+              "expected"
+            ]
+          }
+        },
+        "rectangles": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "a": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/rect"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "b": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/rect"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "intersection": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/rect"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "union": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/rect"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "integral": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/rect"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "standardized": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/rect"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "inset": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/rect"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "contains": {
+                "type": "boolean"
+              },
+              "intersects": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "a",
+              "b",
+              "intersection",
+              "union",
+              "integral",
+              "standardized",
+              "inset",
+              "contains",
+              "intersects"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "pagination": {
+          "type": "object",
+          "properties": {
+            "board": {
+              "$ref": "inkboard-v2.schema.json"
+            },
+            "blocks": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/block"
+              }
+            },
+            "options": {
+              "type": "object",
+              "properties": {
+                "aspect": {
+                  "type": "number"
+                },
+                "minWidth": {
+                  "type": "number"
+                },
+                "maxSide": {
+                  "type": "number"
+                },
+                "padding": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "aspect",
+                "minWidth",
+                "maxSide",
+                "padding"
+              ],
+              "additionalProperties": false
+            },
+            "pages": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "blocks": {
+                    "type": "array",
+                    "items": {
+                      "$ref": "#/$defs/block"
+                    }
+                  },
+                  "rect": {
+                    "$ref": "#/$defs/rect"
+                  },
+                  "ids": {
+                    "$ref": "#/$defs/ids"
+                  }
+                },
+                "required": [
+                  "blocks",
+                  "rect",
+                  "ids"
+                ]
+              }
+            },
+            "pdf": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "rect": {
+                    "$ref": "#/$defs/rect"
+                  },
+                  "ids": {
+                    "$ref": "#/$defs/ids"
+                  },
+                  "scale": {
+                    "type": "number"
+                  }
+                },
+                "required": [
+                  "rect",
+                  "ids",
+                  "scale"
+                ]
+              }
+            }
+          },
+          "required": [
+            "board",
+            "blocks",
+            "options",
+            "pages",
+            "pdf"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "required": [
+        "layouts",
+        "radii",
+        "geometry",
+        "smoother",
+        "ops",
+        "store",
+        "rectangles",
+        "pagination"
+      ]
+    }
+  ],
+  "$defs": {
+    "stroke": {
+      "$ref": "inkboard-v2.schema.json#/$defs/stroke"
+    },
+    "image": {
+      "$ref": "inkboard-v2.schema.json#/$defs/image"
+    },
+    "label": {
+      "$ref": "inkboard-v2.schema.json#/$defs/label"
+    },
+    "group": {
+      "$ref": "inkboard-v2.schema.json#/$defs/group"
+    },
+    "issue": {
+      "$ref": "inkboard-v2.schema.json#/$defs/issue"
+    },
+    "check": {
+      "$ref": "inkboard-v2.schema.json#/$defs/check"
+    },
+    "page": {
+      "$ref": "inkboard-v2.schema.json#/$defs/page"
+    },
+    "autoCheck": {
+      "$ref": "inkboard-v2.schema.json#/$defs/autoCheck"
+    },
+    "block": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "enum": [
+            "text",
+            "formula",
+            "diagram",
+            "drawing",
+            "image",
+            "figure"
+          ]
+        },
+        "bounds": {
+          "$ref": "#/$defs/rect"
+        },
+        "strokeIds": {
+          "$ref": "#/$defs/ids"
+        },
+        "imageIds": {
+          "$ref": "#/$defs/ids"
+        },
+        "lines": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/line"
+          }
+        },
+        "children": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/block"
+          }
+        }
+      },
+      "required": [
+        "kind",
+        "bounds",
+        "strokeIds",
+        "imageIds",
+        "lines",
+        "children"
+      ]
+    },
+    "real": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "file": {
+          "enum": [
+            "\u672a\u547d\u540d.inkboard",
+            "test.inkboard",
+            "\u591a\u5143\u7edf\u8ba1\u5206\u6790.inkboard",
+            "FNO.inkboard",
+            "\u6307\u6570\u51fd\u6570\u7ebf\u6027\u7ec4\u5408\u8868\u793a\u5e42\u51fd\u6570.inkboard"
+          ]
+        },
+        "counts": {
+          "type": "array",
+          "prefixItems": [
+            {
+              "type": "integer",
+              "minimum": 0
+            },
+            {
+              "type": "integer",
+              "minimum": 0
+            },
+            {
+              "type": "integer",
+              "minimum": 0
+            },
+            {
+              "type": "integer",
+              "minimum": 0
+            }
+          ],
+          "items": false,
+          "minItems": 4
+        },
+        "autoCheck": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "enabled": {
+              "type": "boolean"
+            },
+            "nextTag": {
+              "type": "integer"
+            },
+            "checks": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "pages": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "issues": {
+              "type": "integer",
+              "minimum": 0
+            }
+          },
+          "required": [
+            "enabled",
+            "nextTag",
+            "checks",
+            "pages",
+            "issues"
+          ]
+        },
+        "layout": {
+          "$ref": "#/$defs/layout"
+        },
+        "pages": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "blocks": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/block"
+                }
+              },
+              "rect": {
+                "$ref": "#/$defs/rect"
+              },
+              "ids": {
+                "$ref": "#/$defs/ids"
+              }
+            },
+            "required": [
+              "blocks",
+              "rect",
+              "ids"
+            ]
+          }
+        },
+        "pdf": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "rect": {
+                "$ref": "#/$defs/rect"
+              },
+              "ids": {
+                "$ref": "#/$defs/ids"
+              },
+              "scale": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "rect",
+              "ids",
+              "scale"
+            ]
+          }
+        }
+      },
+      "required": [
+        "file",
+        "counts",
+        "autoCheck",
+        "layout",
+        "pages",
+        "pdf"
+      ]
+    },
+    "ops": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "board": {
+          "$ref": "inkboard-v2.schema.json"
+        },
+        "polygon": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/point"
+          }
+        },
+        "lasso": {
+          "$ref": "#/$defs/ids"
+        },
+        "lassoStrokes": {
+          "$ref": "#/$defs/ids"
+        },
+        "below": {
+          "$ref": "#/$defs/ids"
+        },
+        "delta": {
+          "type": "number"
+        },
+        "translate": {
+          "$ref": "inkboard-v2.schema.json"
+        },
+        "rects": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "rect": {
+                "$ref": "#/$defs/rect"
+              },
+              "selected": {
+                "$ref": "#/$defs/ids"
+              },
+              "strokes": {
+                "$ref": "#/$defs/ids"
+              }
+            },
+            "required": [
+              "rect",
+              "selected",
+              "strokes"
+            ]
+          }
+        },
+        "hit": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "point": {
+                "$ref": "#/$defs/point"
+              },
+              "board": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/id"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "stroke": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/id"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            },
+            "required": [
+              "point",
+              "board",
+              "stroke"
+            ]
+          }
+        },
+        "erase": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "a": {
+                "$ref": "#/$defs/point"
+              },
+              "b": {
+                "$ref": "#/$defs/point"
+              },
+              "dirty": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/rect"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "runs": {
+                "anyOf": [
+                  {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "properties": {
+                        "points": {
+                          "type": "array",
+                          "items": {
+                            "$ref": "#/$defs/inkPoint"
+                          }
+                        },
+                        "color": {
+                          "type": "string"
+                        },
+                        "width": {
+                          "type": "number"
+                        }
+                      },
+                      "required": [
+                        "points",
+                        "color",
+                        "width"
+                      ]
+                    }
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            },
+            "required": [
+              "a",
+              "b",
+              "dirty",
+              "runs"
+            ]
+          }
+        },
+        "resize": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "corner": {
+                "enum": [
+                  "topLeft",
+                  "topRight",
+                  "bottomLeft",
+                  "bottomRight"
+                ]
+              },
+              "to": {
+                "$ref": "#/$defs/point"
+              },
+              "out": {
+                "$ref": "#/$defs/rect"
+              }
+            },
+            "required": [
+              "corner",
+              "to",
+              "out"
+            ]
+          }
+        }
+      },
+      "required": [
+        "board",
+        "polygon",
+        "lasso",
+        "lassoStrokes",
+        "below",
+        "delta",
+        "translate",
+        "rects",
+        "hit",
+        "erase",
+        "resize"
+      ]
+    },
+    "inkPoint": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "x": {
+          "type": "number"
+        },
+        "y": {
+          "type": "number"
+        },
+        "pressure": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "x",
+        "y",
+        "pressure"
+      ]
+    },
+    "point": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "x": {
+          "type": "number"
+        },
+        "y": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "x",
+        "y"
+      ]
+    },
+    "rect": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "x": {
+          "type": "number"
+        },
+        "y": {
+          "type": "number"
+        },
+        "width": {
+          "type": "number"
+        },
+        "height": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "x",
+        "y",
+        "width",
+        "height"
+      ]
+    },
+    "id": {
+      "type": "string",
+      "pattern": "^[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$"
+    },
+    "ids": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/id"
+      }
+    },
+    "layout": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "textHeight": {
+          "type": "number"
+        },
+        "blocks": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/block"
+          }
+        }
+      },
+      "required": [
+        "textHeight",
+        "blocks"
+      ]
+    },
+    "line": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "enum": [
+            "text",
+            "formula"
+          ]
+        },
+        "bounds": {
+          "$ref": "#/$defs/rect"
+        },
+        "strokeIds": {
+          "$ref": "#/$defs/ids"
+        },
+        "hasFraction": {
+          "type": "boolean"
+        },
+        "hasEquals": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "kind",
+        "bounds",
+        "strokeIds",
+        "hasFraction",
+        "hasEquals"
+      ]
+    }
+  }
+}

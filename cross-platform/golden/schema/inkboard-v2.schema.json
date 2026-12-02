@@ -1,0 +1,292 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Inkboard document",
+  "description": "Version 2 writer format. Version 1 ink-only documents require only version and strokes. The reader also accepts legacy or invalid colors and falls back to black.",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "version": {
+      "enum": [
+        1,
+        2
+      ]
+    },
+    "strokes": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/stroke"
+      }
+    },
+    "images": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/image"
+      }
+    },
+    "labels": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/label"
+      }
+    },
+    "groups": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/group"
+      }
+    },
+    "autoCheck": {
+      "$ref": "#/$defs/autoCheck"
+    }
+  },
+  "required": [
+    "version",
+    "strokes"
+  ],
+  "$defs": {
+    "stroke": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/id"
+        },
+        "width": {
+          "type": "number"
+        },
+        "points": {
+          "type": "array",
+          "items": {
+            "type": "number"
+          },
+          "minItems": 3,
+          "description": "Flattened x, y, pressure triples."
+        },
+        "color": {
+          "type": "string",
+          "pattern": "^#(?:[a-fA-F0-9]{6}|[a-fA-F0-9]{8})$"
+        }
+      },
+      "required": [
+        "id",
+        "width",
+        "points"
+      ]
+    },
+    "image": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/id"
+        },
+        "frame": {
+          "$ref": "#/$defs/frame"
+        },
+        "data": {
+          "type": "string",
+          "contentEncoding": "base64"
+        }
+      },
+      "required": [
+        "id",
+        "frame",
+        "data"
+      ]
+    },
+    "label": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "strokes": {
+          "$ref": "#/$defs/ids"
+        },
+        "kind": {
+          "enum": [
+            "text",
+            "formula",
+            "diagram",
+            "drawing",
+            "image",
+            "figure"
+          ]
+        }
+      },
+      "required": [
+        "strokes",
+        "kind"
+      ]
+    },
+    "group": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "strokes": {
+          "$ref": "#/$defs/ids"
+        },
+        "kind": {
+          "enum": [
+            "text",
+            "formula",
+            "diagram",
+            "drawing"
+          ]
+        }
+      },
+      "required": [
+        "strokes",
+        "kind"
+      ]
+    },
+    "issue": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "severity": {
+          "enum": [
+            "warning",
+            "error"
+          ]
+        },
+        "summary": {
+          "type": "string"
+        },
+        "detail": {
+          "type": "string"
+        },
+        "related": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "required": [
+        "severity",
+        "summary",
+        "detail",
+        "related"
+      ]
+    },
+    "check": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "tag": {
+          "type": "string"
+        },
+        "strokes": {
+          "$ref": "#/$defs/ids"
+        },
+        "reading": {
+          "type": "string"
+        },
+        "dismissed": {
+          "type": "boolean"
+        },
+        "issues": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/issue"
+          }
+        }
+      },
+      "required": [
+        "tag",
+        "strokes",
+        "reading",
+        "dismissed",
+        "issues"
+      ]
+    },
+    "page": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "ids": {
+          "$ref": "#/$defs/ids"
+        },
+        "rect": {
+          "$ref": "#/$defs/frame"
+        },
+        "tags": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "markdown": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "ids",
+        "rect",
+        "tags",
+        "markdown"
+      ]
+    },
+    "autoCheck": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "nextTag": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "checks": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/check"
+          }
+        },
+        "pages": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/page"
+          }
+        }
+      },
+      "required": [
+        "enabled",
+        "nextTag",
+        "checks",
+        "pages"
+      ]
+    },
+    "id": {
+      "type": "string",
+      "pattern": "^[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$"
+    },
+    "ids": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/id"
+      }
+    },
+    "frame": {
+      "type": "array",
+      "prefixItems": [
+        {
+          "type": "number"
+        },
+        {
+          "type": "number"
+        },
+        {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        {
+          "type": "number",
+          "exclusiveMinimum": 0
+        }
+      ],
+      "items": false,
+      "minItems": 4
+    }
+  }
+}

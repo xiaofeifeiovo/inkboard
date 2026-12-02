@@ -1,0 +1,713 @@
+/**
+ * AI settings (「AI 设置」): the services (OpenAI-compatible APIs and ACP agents) and the route
+ * (service + model + thinking level) of each of the four modules, plus prompts, the page-image
+ * limit, 分块方式, 自动重新检查 and the Local Companion Bridge. Mirrors macOS `AISettings`
+ * (UserDefaults `ai.v2.config` / `ai.v2.modelCatalogs`) in `localStorage` under
+ * `inkboard.ai.v2.config` / `inkboard.ai.v2.catalogs`.
+ *
+ * API keys: in a browser they stay in this browser's local storage (the dialog says so). On the
+ * desktop (`keychain`), they live in the OS keychain under `provider:<id>`, are read lazily (when
+ * a service is viewed or a request is sent) and are stripped from the saved JSON; keys saved by an
+ * earlier browser-style run are moved into the keychain once.
+ */
+import type { PageOptions } from '../wasm/contract';
+import type { KeyValueStorage } from '../model/preferences';
+import { providerSecretAccount, type AcpPresetDto } from '../platform/types';
+import { AI_MODULES, type AIModule } from './types';
+
+export type ProviderKind = 'openAI' | 'acp';
+
+export interface AIProvider {
+  id: string;
+  kind: ProviderKind;
+  name: string;
+  // OpenAI-compatible API
+  baseUrl: string;
+  apiKey: string;
+  /** Optional CORS proxy prefix ("" = direct). Unused on the desktop and when the Bridge forwards. */
+  corsProxy: string;
+  // ACP agent
+  command: string;
+  arguments: string;
+  /** Models from the last successful catalog fetch (persisted in the catalogs key). */
+  cachedModels: string[];
+  /** ACP: display names by model id. */
+  modelNames: Record<string, string>;
+  /** ACP: thinking levels per model. */
+  modelThoughtLevels: Record<string, string[]>;
+  /** Error of the last connection test; null when it succeeded or never ran. */
+  lastError: string | null;
+}
+
+/** Stage 2 name, kept for existing imports. */
+export type OpenAIProvider = AIProvider;
+
+export interface ModuleRoute {
+  providerId: string;
+  model: string;
+  /** "" = not sent (the model's default). */
+  thoughtLevel: string;
+}
+
+export type SegmentationMode = 'geometric' | 'aiAssisted';
+
+/** Local Companion Bridge: the client side (Web / mobile) and the desktop server preferences. */
+export interface BridgeConfig {
+  /** Web / mobile: use a Companion Bridge. */
+  enabled: boolean;
+  url: string;
+  token: string;
+  /** Also forward OpenAI-compatible requests through the bridge (no CORS). */
+  routeOpenAi: boolean;
+  /** Desktop server: preferred port and whether LAN devices may connect. */
+  port: number;
+  lan: boolean;
+}
+
+export interface AISettings {
+  providers: AIProvider[];
+  routes: Record<AIModule, ModuleRoute>;
+  formulaPrompt: string;
+  documentPrompt: string;
+  maxImagePixels: number;
+  segmentationMode: SegmentationMode;
+  autoRecheck: boolean;
+  bridge: BridgeConfig;
+  /** Built-in ACP presets the user removed (not added back). */
+  dismissedPresets: string[];
+}
+
+export interface PromptDefaults {
+  formulaPrompt: string;
+  documentPrompt: string;
+}
+
+export const CONFIG_KEY = 'inkboard.ai.v2.config';
+export const CATALOGS_KEY = 'inkboard.ai.v2.catalogs';
+export const DEFAULT_PROVIDER_ID = 'openai-default';
+export const DEFAULT_BASE_URL = 'https://api.openai.com/v1';
+export const DEFAULT_BRIDGE_PORT = 18420;
+export const MAX_IMAGE_PIXELS = { min: 800, max: 4000, step: 100, default: 2000 } as const;
+/** Formula crops are small; this only caps a huge box (macOS `AISettings.formulaMaxPixels`). */
+export const FORMULA_MAX_PIXELS = 1600;
+/** `reasoning_effort` values offered for every OpenAI-compatible model ("" = not sent). */
+export const THOUGHT_LEVELS = ['low', 'medium', 'high', 'xhigh'] as const;
+
+export type AcpPresetHint = 'antigravity' | 'claudeCode' | 'codex';
+
+export interface AcpPresetDefinition {
+  id: string;
+  name: string;
+  command: string;
+  arguments: string;
+  hint: AcpPresetHint;
+}
+
+/**
+ * Built-in ACP agents (macOS `AISettings.swift` ids). Claude Code / Codex fall back to `npx`; a
+ * host that finds a locally installed adapter replaces the command (`mergeAcpPresets`).
+ */
+export const ACP_PRESETS: readonly AcpPresetDefinition[] = [
+  { id: 'acp.antigravity', name: 'Antigravity (ACP)', command: 'agy', arguments: 'acp', hint: 'antigravity' },
+  { id: 'acp.claude-code', name: 'Claude Code (ACP)', command: 'npx', arguments: '-y @agentclientprotocol/claude-agent-acp', hint: 'claudeCode' },
+  { id: 'acp.codex', name: 'Codex (ACP)', command: 'npx', arguments: '-y @agentclientprotocol/codex-acp', hint: 'codex' },
+];
+
+export const acpPresetById = (id: string): AcpPresetDefinition | null => ACP_PRESETS.find((p) => p.id === id) ?? null;
+
+function blankProvider(id: string, kind: ProviderKind): AIProvider {
+  return {
+    id,
+    kind,
+    name: '',
+    baseUrl: '',
+    apiKey: '',
+    corsProxy: '',
+    command: '',
+    arguments: '',
+    cachedModels: [],
+    modelNames: {},
+    modelThoughtLevels: {},
+    lastError: null,
+  };
+}
+
+export function defaultProvider(id = DEFAULT_PROVIDER_ID): AIProvider {
+  return { ...blankProvider(id, 'openAI'), name: 'OpenAI 兼容 API', baseUrl: DEFAULT_BASE_URL };
+}
+
+export function presetProvider(preset: AcpPresetDefinition): AIProvider {
+  return { ...blankProvider(preset.id, 'acp'), name: preset.name, command: preset.command, arguments: preset.arguments };
+}
+
+export function newOpenAiProvider(id = newProviderId()): AIProvider {
+  return { ...defaultProvider(id), name: '' };
+}
+
+export function newAcpProvider(id = newProviderId()): AIProvider {
+  return blankProvider(id, 'acp');
+}
+
+export function defaultBridgeConfig(): BridgeConfig {
+  return { enabled: false, url: `http://127.0.0.1:${DEFAULT_BRIDGE_PORT}`, token: '', routeOpenAi: false, port: DEFAULT_BRIDGE_PORT, lan: false };
+}
+
+export interface SettingsEnvironment {
+  /** Offer the built-in ACP presets (desktop, or a browser connected to a Bridge). */
+  acpPresets?: boolean;
+}
+
+/**
+ * Every module routes to the OpenAI-compatible service, so the browser works out of the box; the
+ * desktop lists the built-in ACP agents after it.
+ */
+export function defaultSettings(prompts: PromptDefaults, env: SettingsEnvironment = {}): AISettings {
+  const route = (): ModuleRoute => ({ providerId: DEFAULT_PROVIDER_ID, model: '', thoughtLevel: '' });
+  return {
+    providers: [defaultProvider(), ...(env.acpPresets ? ACP_PRESETS.map(presetProvider) : [])],
+    routes: { formula: route(), document: route(), segmentation: route(), check: route() },
+    formulaPrompt: prompts.formulaPrompt,
+    documentPrompt: prompts.documentPrompt,
+    maxImagePixels: MAX_IMAGE_PIXELS.default,
+    segmentationMode: 'geometric',
+    autoRecheck: false,
+    bridge: defaultBridgeConfig(),
+    dismissedPresets: [],
+  };
+}
+
+/**
+ * Adds the built-in ACP presets that are missing (unless the user removed them) and, with host
+ * presets (`acp_presets` / Bridge `GET /v1/presets`), adopts the host's resolved command for a
+ * preset still on its built-in default (e.g. a locally installed `claude-agent-acp` over `npx`).
+ * Returns `settings` itself when nothing changes.
+ */
+export function mergeAcpPresets(settings: AISettings, hostPresets: readonly AcpPresetDto[] = []): AISettings {
+  let changed = false;
+  const providers = settings.providers.map((p) => {
+    const preset = acpPresetById(p.id);
+    const host = hostPresets.find((h) => h.id === p.id);
+    if (!preset || !host || p.kind !== 'acp') return p;
+    const onDefault = (p.command === preset.command && p.arguments === preset.arguments) || p.command.trim() === '';
+    if (!onDefault || (p.command === host.command && p.arguments === host.arguments)) return p;
+    changed = true;
+    return { ...p, command: host.command, arguments: host.arguments, cachedModels: [], modelNames: {}, modelThoughtLevels: {}, lastError: null };
+  });
+  for (const preset of ACP_PRESETS) {
+    if (providers.some((p) => p.id === preset.id) || settings.dismissedPresets.includes(preset.id)) continue;
+    const host = hostPresets.find((h) => h.id === preset.id);
+    providers.push({ ...presetProvider(preset), ...(host ? { command: host.command, arguments: host.arguments } : {}) });
+    changed = true;
+  }
+  return changed ? { ...settings, providers } : settings;
+}
+
+/**
+ * Accepts what people paste (spaces, trailing slashes, the full …/chat/completions endpoint).
+ * Null unless it is an http(s) URL with a host (macOS `OpenAIConfiguration.normalizedBaseURL`).
+ */
+export function normalizeBaseUrl(raw: string): string | null {
+  let text = raw.trim();
+  while (text.endsWith('/')) text = text.slice(0, -1);
+  for (const suffix of ['/chat/completions', '/completions']) {
+    if (text.endsWith(suffix)) text = text.slice(0, -suffix.length);
+  }
+  let url: URL;
+  try {
+    url = new URL(text);
+  } catch {
+    return null;
+  }
+  if ((url.protocol !== 'http:' && url.protocol !== 'https:') || !url.hostname) return null;
+  return text;
+}
+
+export function clampMaxImagePixels(value: number): number {
+  if (!Number.isFinite(value)) return MAX_IMAGE_PIXELS.default;
+  return Math.min(MAX_IMAGE_PIXELS.max, Math.max(MAX_IMAGE_PIXELS.min, Math.round(value)));
+}
+
+export function clampPort(value: number): number {
+  if (!Number.isFinite(value)) return DEFAULT_BRIDGE_PORT;
+  return Math.min(65535, Math.max(1, Math.round(value)));
+}
+
+/** 全局转换 / 自动检查 page packing: the longest page side in canvas units is the pixel limit. */
+export function pageOptions(settings: AISettings): PageOptions {
+  return { maxSide: settings.maxImagePixels };
+}
+
+export function providerById(settings: AISettings, id: string): AIProvider | null {
+  return settings.providers.find((p) => p.id === id) ?? null;
+}
+
+/** Modules routed to `providerId` (「当前用于」). */
+export function modulesUsing(settings: AISettings, providerId: string): AIModule[] {
+  return AI_MODULES.filter((m) => settings.routes[m].providerId === providerId);
+}
+
+/** Where a service's requests go (pooled clients, ACP processes): changes invalidate them. */
+export function connectionKey(provider: AIProvider): string {
+  return provider.kind === 'acp'
+    ? JSON.stringify(['acp', provider.command.trim(), provider.arguments.trim()])
+    : JSON.stringify(['openAI', normalizeBaseUrl(provider.baseUrl) ?? provider.baseUrl]);
+}
+
+/** Changes when the 自动检查 route changes in a way that invalidates its conversation. */
+export function checkSignature(settings: AISettings): string {
+  const route = settings.routes.check;
+  const provider = providerById(settings, route.providerId);
+  return JSON.stringify([route.providerId, provider ? connectionKey(provider) : '', route.model, route.thoughtLevel]);
+}
+
+/** Thinking levels offered for `model` on `provider` (ACP: the agent's per-model levels). */
+export function thoughtLevelsFor(provider: AIProvider | null, model: string): string[] {
+  if (!provider || provider.kind === 'openAI') return [...THOUGHT_LEVELS];
+  return provider.modelThoughtLevels[model] ?? [];
+}
+
+export type ProviderStatus =
+  | { kind: 'ready'; count: number }
+  | { kind: 'unchecked' }
+  | { kind: 'needsUrl' }
+  | { kind: 'needsCommand' }
+  | { kind: 'unavailable' }
+  | { kind: 'error'; message: string };
+
+/** `acpAvailable`: ACP can run here (desktop, or a browser with the Bridge enabled). */
+export function providerStatus(provider: AIProvider, acpAvailable = true): ProviderStatus {
+  if (provider.kind === 'acp') {
+    if (!provider.command.trim()) return { kind: 'needsCommand' };
+    if (!acpAvailable) return { kind: 'unavailable' };
+  } else if (!normalizeBaseUrl(provider.baseUrl)) {
+    return { kind: 'needsUrl' };
+  }
+  if (provider.lastError) return { kind: 'error', message: provider.lastError };
+  if (provider.cachedModels.length > 0) return { kind: 'ready', count: provider.cachedModels.length };
+  return { kind: 'unchecked' };
+}
+
+/** The service has what a request needs (a valid Base URL, or an agent command). */
+export function isProviderConnectable(provider: AIProvider): boolean {
+  return provider.kind === 'acp' ? provider.command.trim() !== '' : normalizeBaseUrl(provider.baseUrl) !== null;
+}
+
+/** A route that can send: its service is connectable and a model is chosen. */
+export function isRouteConfigured(settings: AISettings, module: AIModule): boolean {
+  const route = settings.routes[module];
+  const provider = providerById(settings, route.providerId);
+  return !!provider && isProviderConnectable(provider) && route.model.trim() !== '';
+}
+
+/** ACP targets some module routes to (`acp_prune` keeps only these agents running). */
+export function activeAcpTargets(settings: AISettings): Array<{ command: string; arguments: string }> {
+  const seen = new Map<string, { command: string; arguments: string }>();
+  for (const module of AI_MODULES) {
+    const provider = providerById(settings, settings.routes[module].providerId);
+    if (provider?.kind === 'acp' && provider.command.trim()) {
+      seen.set(connectionKey(provider), { command: provider.command.trim(), arguments: provider.arguments.trim() });
+    }
+  }
+  return [...seen.values()];
+}
+
+export function newProviderId(): string {
+  const random = typeof crypto !== 'undefined' && 'randomUUID' in crypto ? crypto.randomUUID() : Math.random().toString(36).slice(2);
+  return `provider-${random}`;
+}
+
+// MARK: - Persistence
+
+interface StoredProvider {
+  id: string;
+  kind?: ProviderKind;
+  name: string;
+  baseUrl: string;
+  apiKey?: string;
+  corsProxy: string;
+  command?: string;
+  arguments?: string;
+}
+
+interface StoredConfig {
+  version: 2;
+  providers: StoredProvider[];
+  routes: Record<AIModule, ModuleRoute>;
+  formulaPrompt: string;
+  documentPrompt: string;
+  maxImagePixels: number;
+  segmentationMode: SegmentationMode;
+  autoRecheck: boolean;
+  bridge?: Partial<BridgeConfig>;
+  dismissedPresets?: string[];
+}
+
+type StoredCatalogs = Record<
+  string,
+  { models: string[]; lastError?: string | null; updatedAt?: number; modelNames?: Record<string, string>; modelThoughtLevels?: Record<string, string[]> }
+>;
+
+function readJson(storage: KeyValueStorage | null, key: string): unknown {
+  if (!storage) return null;
+  try {
+    const raw = storage.getItem(key);
+    return raw ? JSON.parse(raw) : null;
+  } catch {
+    return null;
+  }
+}
+
+const str = (v: unknown, fallback: string): string => (typeof v === 'string' ? v : fallback);
+const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
+
+function stringMap(v: unknown): Record<string, string> {
+  if (!isRecord(v)) return {};
+  return Object.fromEntries(Object.entries(v).filter((e): e is [string, string] => typeof e[1] === 'string'));
+}
+
+function levelsMap(v: unknown): Record<string, string[]> {
+  if (!isRecord(v)) return {};
+  return Object.fromEntries(
+    Object.entries(v)
+      .filter((e): e is [string, unknown[]] => Array.isArray(e[1]))
+      .map(([k, list]) => [k, list.filter((x): x is string => typeof x === 'string')]),
+  );
+}
+
+function loadBridge(raw: unknown): BridgeConfig {
+  const d = defaultBridgeConfig();
+  if (!isRecord(raw)) return d;
+  return {
+    enabled: raw.enabled === true,
+    url: str(raw.url, d.url),
+    token: str(raw.token, ''),
+    routeOpenAi: raw.routeOpenAi === true,
+    port: typeof raw.port === 'number' ? clampPort(raw.port) : d.port,
+    lan: raw.lan === true,
+  };
+}
+
+/** Stage 2 configs have no `kind` (every service was OpenAI-compatible) and no `bridge`. */
+export function loadSettings(storage: KeyValueStorage | null, prompts: PromptDefaults, env: SettingsEnvironment = {}): AISettings {
+  const defaults = defaultSettings(prompts, env);
+  const raw = readJson(storage, CONFIG_KEY) as Partial<StoredConfig> | null;
+  const catalogs = (readJson(storage, CATALOGS_KEY) ?? {}) as StoredCatalogs;
+  if (!raw || typeof raw !== 'object') return withCatalogs(defaults, catalogs);
+
+  const providers: AIProvider[] = Array.isArray(raw.providers)
+    ? raw.providers
+        .filter((p): p is StoredProvider => isRecord(p) && typeof p.id === 'string')
+        .map((p) => ({
+          ...blankProvider(p.id, p.kind === 'acp' ? 'acp' : 'openAI'),
+          name: str(p.name, ''),
+          baseUrl: str(p.baseUrl, ''),
+          apiKey: str(p.apiKey, ''),
+          corsProxy: str(p.corsProxy, ''),
+          command: str(p.command, ''),
+          arguments: str(p.arguments, ''),
+        }))
+    : [];
+  let settings: AISettings = {
+    providers: providers.length > 0 ? providers : defaults.providers,
+    routes: { ...defaults.routes },
+    formulaPrompt: str(raw.formulaPrompt, defaults.formulaPrompt),
+    documentPrompt: str(raw.documentPrompt, defaults.documentPrompt),
+    maxImagePixels: clampMaxImagePixels(typeof raw.maxImagePixels === 'number' ? raw.maxImagePixels : defaults.maxImagePixels),
+    segmentationMode: raw.segmentationMode === 'aiAssisted' ? 'aiAssisted' : 'geometric',
+    autoRecheck: raw.autoRecheck === true,
+    bridge: loadBridge(raw.bridge),
+    dismissedPresets: Array.isArray(raw.dismissedPresets) ? raw.dismissedPresets.filter((x): x is string => typeof x === 'string') : [],
+  };
+  for (const module of AI_MODULES) {
+    const route = raw.routes?.[module];
+    if (route && typeof route === 'object') {
+      settings.routes[module] = {
+        providerId: str(route.providerId, DEFAULT_PROVIDER_ID),
+        model: str(route.model, ''),
+        thoughtLevel: str(route.thoughtLevel, ''),
+      };
+    }
+  }
+  if (env.acpPresets) settings = mergeAcpPresets(settings);
+  return withCatalogs(repairRoutes(settings), catalogs);
+}
+
+function withCatalogs(settings: AISettings, catalogs: StoredCatalogs): AISettings {
+  return {
+    ...settings,
+    providers: settings.providers.map((p) => {
+      const entry = catalogs[p.id];
+      if (!entry) return p;
+      return {
+        ...p,
+        cachedModels: Array.isArray(entry.models) ? entry.models.filter((m) => typeof m === 'string') : [],
+        modelNames: stringMap(entry.modelNames),
+        modelThoughtLevels: levelsMap(entry.modelThoughtLevels),
+        lastError: typeof entry.lastError === 'string' ? entry.lastError : null,
+      };
+    }),
+  };
+}
+
+/** Routes pointing at a removed service move to the first one (macOS `repairOrphanedRoutes`). */
+export function repairRoutes(settings: AISettings): AISettings {
+  const first = settings.providers[0]?.id ?? DEFAULT_PROVIDER_ID;
+  const routes = { ...settings.routes };
+  for (const module of AI_MODULES) {
+    if (!settings.providers.some((p) => p.id === routes[module].providerId)) routes[module] = { ...routes[module], providerId: first };
+  }
+  return { ...settings, routes };
+}
+
+export interface SaveOptions {
+  /** Desktop: API keys live in the keychain, never in the JSON. */
+  stripApiKeys?: boolean;
+}
+
+export function saveSettings(storage: KeyValueStorage | null, settings: AISettings, options: SaveOptions = {}): void {
+  if (!storage) return;
+  const config: StoredConfig = {
+    version: 2,
+    providers: settings.providers.map((p) => {
+      const stored: StoredProvider = { id: p.id, kind: p.kind, name: p.name, baseUrl: p.baseUrl, corsProxy: p.corsProxy, command: p.command, arguments: p.arguments };
+      if (!options.stripApiKeys) stored.apiKey = p.apiKey;
+      return stored;
+    }),
+    routes: settings.routes,
+    formulaPrompt: settings.formulaPrompt,
+    documentPrompt: settings.documentPrompt,
+    maxImagePixels: settings.maxImagePixels,
+    segmentationMode: settings.segmentationMode,
+    autoRecheck: settings.autoRecheck,
+    bridge: settings.bridge,
+    dismissedPresets: settings.dismissedPresets,
+  };
+  const catalogs: StoredCatalogs = {};
+  for (const p of settings.providers) {
+    if (p.cachedModels.length > 0 || p.lastError) {
+      catalogs[p.id] = { models: p.cachedModels, lastError: p.lastError };
+      if (Object.keys(p.modelNames).length > 0) catalogs[p.id].modelNames = p.modelNames;
+      if (Object.keys(p.modelThoughtLevels).length > 0) catalogs[p.id].modelThoughtLevels = p.modelThoughtLevels;
+    }
+  }
+  try {
+    storage.setItem(CONFIG_KEY, JSON.stringify(config));
+    storage.setItem(CATALOGS_KEY, JSON.stringify(catalogs));
+  } catch {
+    // Quota / private mode: settings stay in memory for this session.
+  }
+}
+
+/** The keychain side of `PlatformAdapter`. */
+export interface SecretStore {
+  getSecret(account: string): Promise<string | null>;
+  setSecret(account: string, secret: string): Promise<void>;
+  deleteSecret(account: string): Promise<void>;
+}
+
+export interface AISettingsStoreOptions extends SettingsEnvironment {
+  /** API keys in the OS keychain (desktop): lazily loaded, never written to `storage`. */
+  keychain?: SecretStore | null;
+  /** Debounce of keychain writes while typing a key (ms). */
+  secretWriteDelay?: number;
+}
+
+/** Observable settings with persistence (React reads it through `useSyncExternalStore`). */
+export class AISettingsStore {
+  private current: AISettings;
+  private listeners = new Set<() => void>();
+  private readonly keychain: SecretStore | null;
+  private readonly env: SettingsEnvironment;
+  /** Providers whose key is in memory (loaded from, or already written to, the keychain). */
+  private readonly loadedKeys = new Set<string>();
+  private readonly keyLoads = new Map<string, Promise<string>>();
+  private readonly pendingSecrets = new Map<string, string | null>();
+  private secretTimer: ReturnType<typeof setTimeout> | null = null;
+  private secretWrites: Promise<void> = Promise.resolve();
+  private secretWriteFailed = false;
+  private readonly secretWriteDelay: number;
+
+  constructor(
+    private readonly storage: KeyValueStorage | null,
+    readonly promptDefaults: PromptDefaults,
+    options: AISettingsStoreOptions = {},
+  ) {
+    this.keychain = options.keychain ?? null;
+    this.env = { acpPresets: options.acpPresets };
+    this.secretWriteDelay = options.secretWriteDelay ?? 400;
+    this.current = loadSettings(storage, promptDefaults, this.env);
+    if (this.keychain) this.migrateKeysToKeychain();
+  }
+
+  get settings(): AISettings {
+    return this.current;
+  }
+
+  /** API keys are kept in the OS keychain. */
+  get usesKeychain(): boolean {
+    return this.keychain !== null;
+  }
+
+  subscribe = (listener: () => void): (() => void) => {
+    this.listeners.add(listener);
+    return () => this.listeners.delete(listener);
+  };
+
+  getSnapshot = (): AISettings => this.current;
+
+  update(change: (settings: AISettings) => AISettings): void {
+    const previous = this.current;
+    const next = repairRoutes(change(previous));
+    next.maxImagePixels = clampMaxImagePixels(next.maxImagePixels);
+    if (next === previous) return;
+    this.current = next;
+    if (this.keychain) this.syncSecrets(previous, next);
+    this.persist();
+    for (const listener of this.listeners) listener();
+  }
+
+  updateProvider(id: string, patch: Partial<AIProvider>): void {
+    this.update((s) => ({ ...s, providers: s.providers.map((p) => (p.id === id ? { ...p, ...patch } : p)) }));
+  }
+
+  updateRoute(module: AIModule, patch: Partial<ModuleRoute>): void {
+    this.update((s) => ({ ...s, routes: { ...s.routes, [module]: { ...s.routes[module], ...patch } } }));
+  }
+
+  updateBridge(patch: Partial<BridgeConfig>): void {
+    this.update((s) => ({ ...s, bridge: { ...s.bridge, ...patch, port: clampPort(patch.port ?? s.bridge.port) } }));
+  }
+
+  /** Adds an OpenAI-compatible API (default) or an empty ACP agent. */
+  addProvider(kind: ProviderKind = 'openAI'): AIProvider {
+    const provider = kind === 'acp' ? newAcpProvider() : newOpenAiProvider();
+    if (this.keychain) this.loadedKeys.add(provider.id);
+    this.update((s) => ({ ...s, providers: [...s.providers, provider] }));
+    return provider;
+  }
+
+  /** False when it is the last service (at least one must remain). */
+  removeProvider(id: string): boolean {
+    if (this.current.providers.length <= 1) return false;
+    this.update((s) => ({
+      ...s,
+      providers: s.providers.filter((p) => p.id !== id),
+      dismissedPresets: acpPresetById(id) && !s.dismissedPresets.includes(id) ? [...s.dismissedPresets, id] : s.dismissedPresets,
+    }));
+    return true;
+  }
+
+  /** Built-in ACP presets (desktop, or after a Bridge reported its host presets). */
+  mergePresets(hostPresets: readonly AcpPresetDto[] = []): void {
+    this.update((s) => mergeAcpPresets(s, hostPresets));
+  }
+
+  resetDefaults(): void {
+    this.update(() => defaultSettings(this.promptDefaults, this.env));
+  }
+
+  /**
+   * The service's API key. Desktop: read from the keychain the first time (when the service is
+   * viewed in 设置 or a request needs it), then kept in memory.
+   */
+  apiKey(providerId: string): Promise<string> {
+    const provider = providerById(this.current, providerId);
+    if (!provider) return Promise.resolve('');
+    if (!this.keychain || this.loadedKeys.has(providerId)) return Promise.resolve(provider.apiKey);
+    let load = this.keyLoads.get(providerId);
+    if (!load) {
+      const keychain = this.keychain;
+      load = keychain
+        .getSecret(providerSecretAccount(providerId))
+        .catch(() => null)
+        .then((secret) => {
+          this.keyLoads.delete(providerId);
+          if (this.loadedKeys.has(providerId)) return providerById(this.current, providerId)?.apiKey ?? '';
+          this.loadedKeys.add(providerId);
+          const key = secret ?? '';
+          if (key && providerById(this.current, providerId)) {
+            this.current = { ...this.current, providers: this.current.providers.map((p) => (p.id === providerId ? { ...p, apiKey: key } : p)) };
+            for (const listener of this.listeners) listener();
+          }
+          return key;
+        });
+      this.keyLoads.set(providerId, load);
+    }
+    return load;
+  }
+
+  isApiKeyLoaded(providerId: string): boolean {
+    return !this.keychain || this.loadedKeys.has(providerId);
+  }
+
+  /** Writes pending keychain changes now (tests, window close). */
+  async flushSecrets(): Promise<void> {
+    if (this.secretTimer) {
+      clearTimeout(this.secretTimer);
+      this.secretTimer = null;
+    }
+    this.writePendingSecrets();
+    await this.secretWrites;
+  }
+
+  private persist(): void {
+    saveSettings(this.storage, this.current, { stripApiKeys: this.keychain !== null });
+  }
+
+  /** Keys saved in `localStorage` by an earlier run move into the keychain, then the JSON is rewritten without them. */
+  private migrateKeysToKeychain(): void {
+    const legacy = this.current.providers.filter((p) => p.apiKey !== '');
+    for (const p of legacy) {
+      this.loadedKeys.add(p.id);
+      this.pendingSecrets.set(p.id, p.apiKey);
+    }
+    if (legacy.length === 0) return;
+    this.secretWriteFailed = false;
+    this.writePendingSecrets();
+    // Strip the plaintext copies only once the keychain accepted them.
+    this.secretWrites = this.secretWrites.then(() => {
+      if (!this.secretWriteFailed) this.persist();
+    });
+  }
+
+  private syncSecrets(previous: AISettings, next: AISettings): void {
+    for (const p of next.providers) {
+      const before = providerById(previous, p.id);
+      if (before && before.apiKey === p.apiKey) continue;
+      if (!before && p.apiKey === '') continue;
+      this.loadedKeys.add(p.id);
+      this.pendingSecrets.set(p.id, p.apiKey === '' ? null : p.apiKey);
+    }
+    for (const p of previous.providers) {
+      if (!providerById(next, p.id)) {
+        this.loadedKeys.delete(p.id);
+        this.pendingSecrets.set(p.id, null);
+      }
+    }
+    if (this.pendingSecrets.size === 0) return;
+    if (this.secretTimer) clearTimeout(this.secretTimer);
+    this.secretTimer = setTimeout(() => {
+      this.secretTimer = null;
+      this.writePendingSecrets();
+    }, this.secretWriteDelay);
+  }
+
+  private writePendingSecrets(): void {
+    const keychain = this.keychain;
+    if (!keychain || this.pendingSecrets.size === 0) return;
+    const batch = [...this.pendingSecrets];
+    this.pendingSecrets.clear();
+    this.secretWrites = this.secretWrites.then(async () => {
+      for (const [id, secret] of batch) {
+        const account = providerSecretAccount(id);
+        try {
+          if (secret === null) await keychain.deleteSecret(account);
+          else await keychain.setSecret(account, secret);
+        } catch (error) {
+          this.secretWriteFailed = true;
+          console.warn('[inkboard] keychain write failed', error);
+        }
+      }
+    });
+  }
+}

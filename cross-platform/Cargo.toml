@@ -1,0 +1,18 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/inkboard-core",
+    "crates/inkboard-wasm",
+    "crates/inkboard-acp",
+    "crates/inkboard-bridge",
+    "apps/tauri/src-tauri",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+
+[profile.release]
+opt-level = "s"
+lto = true

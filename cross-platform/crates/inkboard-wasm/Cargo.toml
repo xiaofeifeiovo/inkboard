@@ -1,0 +1,23 @@
+[package]
+name = "inkboard-wasm"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "wasm-bindgen bridge exposing inkboard-core to the Web client."
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+inkboard-core = { path = "../inkboard-core" }
+base64 = "0.22"
+js-sys = "0.3"
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["float_roundtrip"] }
+serde-wasm-bindgen = "0.6"
+uuid = { version = "1", features = ["v4", "js"] }
+wasm-bindgen = "0.2"
+
+[package.metadata.wasm-pack.profile.release]
+# Offline-friendly: no binaryen download. The workspace release profile already uses opt-level "s" + LTO.
+wasm-opt = false

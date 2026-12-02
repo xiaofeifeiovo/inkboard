@@ -1,0 +1,56 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "Inkboard",
+  "version": "0.1.0",
+  "identifier": "local.inkboard.crossplatform",
+  "build": {
+    "beforeDevCommand": "npm --prefix ../../web run dev -- --port 5173 --strictPort",
+    "beforeBuildCommand": "npm --prefix ../../web run build",
+    "devUrl": "http://localhost:5173",
+    "frontendDist": "../../../web/dist"
+  },
+  "app": {
+    "windows": [
+      {
+        "label": "main",
+        "title": "Inkboard",
+        "width": 1200,
+        "height": 820,
+        "minWidth": 680,
+        "minHeight": 520,
+        "resizable": true,
+        "center": true
+      }
+    ],
+    "security": {
+      "csp": null
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": "all",
+    "category": "Productivity",
+    "shortDescription": "手写白板",
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.icns",
+      "icons/icon.ico"
+    ],
+    "fileAssociations": [
+      {
+        "ext": ["inkboard"],
+        "name": "Inkboard 手绘文件",
+        "description": "Inkboard 手写白板",
+        "mimeType": "application/x-inkboard+json",
+        "role": "Editor",
+        "rank": "Owner",
+        "exportedType": {
+          "identifier": "local.inkboard.board",
+          "conformsTo": ["public.data", "public.content"]
+        }
+      }
+    ]
+  }
+}

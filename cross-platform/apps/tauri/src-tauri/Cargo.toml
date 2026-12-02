@@ -1,0 +1,43 @@
+[package]
+name = "inkboard-desktop"
+description = "Inkboard Tauri v2 shell (desktop + mobile-ready)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lib]
+name = "inkboard_desktop_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[[bin]]
+name = "inkboard-desktop"
+path = "src/main.rs"
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+tauri-plugin-dialog = "2"
+inkboard-core = { path = "../../../crates/inkboard-core" }
+# Only `forward_openai_request` (pure reqwest + rustls) is used on mobile; the server/ACP parts stay desktop-only.
+inkboard-bridge = { path = "../../../crates/inkboard-bridge" }
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "json"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tokio = { version = "1", features = ["sync", "rt-multi-thread", "macros", "time"] }
+
+[target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
+inkboard-acp = { path = "../../../crates/inkboard-acp" }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+keyring = { version = "3", features = ["apple-native"] }
+
+[target.'cfg(target_os = "windows")'.dependencies]
+keyring = { version = "3", features = ["windows-native"] }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+keyring = { version = "3", features = ["sync-secret-service", "crypto-rust"] }
+
+[dev-dependencies]
+tauri = { version = "2", features = ["test"] }

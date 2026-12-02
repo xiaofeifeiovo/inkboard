@@ -3,3 +3,15 @@ build/
 .swiftpm/
 *.xcodeproj/xcuserdata/
 .DS_Store
+
+# Cross-platform workspace (Scheme A2)
+cross-platform/target/
+cross-platform/crates/inkboard-wasm/pkg/
+cross-platform/web/node_modules/
+cross-platform/web/dist/
+cross-platform/web/src/wasm/pkg/
+cross-platform/apps/tauri/node_modules/
+cross-platform/apps/tauri/src-tauri/target/
+cross-platform/apps/tauri/src-tauri/gen/
+
+
