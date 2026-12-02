@@ -11,6 +11,8 @@ pub mod files;
 pub mod keychain;
 #[cfg(desktop)]
 mod menu;
+#[cfg(target_os = "macos")]
+mod pressure;
 
 use inkboard_bridge::BridgeStatusDto;
 use keychain::SecretStore;
@@ -240,6 +242,10 @@ pub fn run() {
         AppState::new(keychain::platform_store()),
     )
     .setup(|app| {
+        #[cfg(target_os = "macos")]
+        if let Some(window) = app.get_webview_window(MAIN_WINDOW) {
+            pressure::install(&window);
+        }
         let cwd = std::env::current_dir().unwrap_or_default();
         let paths = board_paths_from_args(std::env::args_os().skip(1), &cwd);
         if !paths.is_empty() {
@@ -269,6 +275,8 @@ pub fn run() {
             }
         }
         tauri::RunEvent::Exit => {
+            #[cfg(target_os = "macos")]
+            pressure::uninstall();
             let state = app.state::<AppState>();
             tauri::async_runtime::block_on(state.shutdown());
         }

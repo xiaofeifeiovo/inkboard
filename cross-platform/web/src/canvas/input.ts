@@ -19,7 +19,16 @@ import { Change, type AppStore } from '../model/store';
 import { TOOL_KEYS } from '../model/tools';
 import { eraserCursor, penCursor, resizeCursor } from './cursors';
 import type { DrawGesture, Gesture, InteractionState } from './interaction';
+import {
+  normalizeWebkitForce,
+  pointerPressure,
+  readNativePressure,
+  resolveSamplePressure,
+  type WebKitForceMouseEvent,
+} from './pressure';
 import { CORNERS, HANDLE_SCREEN_SIZE, Layer, cornerPoint, selectionFrame, type CanvasRenderer } from './renderer';
+
+export { pointerPressure };
 
 /** App-level commands the keyboard can trigger (files live outside the canvas). */
 export interface InputCommands {
@@ -46,7 +55,6 @@ export interface InputCommands {
 
 const MIN_IMAGE_SCREEN_SIDE = 16;
 const TAP_SCREEN_EXTENT = 4;
-const MOUSE_PRESSURE = 0.6;
 
 interface TrackedTouch {
   x: number;
@@ -63,19 +71,14 @@ export function isTextInputTarget(target: EventTarget | null): boolean {
   return !['button', 'checkbox', 'radio', 'range', 'color', 'submit', 'reset', 'file'].includes(type);
 }
 
-/** Normalised pressure for a sample (macOS: tablet pressure, else a constant medium 0.6). */
-export function pointerPressure(pointerType: string, pressure: number): number {
-  if (pointerType === 'pen') return pressure > 0 ? Math.max(0.02, Math.min(1, pressure)) : 0.5;
-  if (pointerType === 'touch') return pressure > 0 ? Math.min(1, pressure) : MOUSE_PRESSURE;
-  return MOUSE_PRESSURE;
-}
-
 export class InputController {
   private rect: DOMRect;
   private touches = new Map<number, TrackedTouch>();
   private activeType: string | null = null;
   private lastCursor = '';
   private safariScale = 1;
+  /** Active Force Touch trackpad pressure from WebKit's `webkitmouseforcechanged` (macOS browsers). */
+  private webkitForcePressure: number | null = null;
 
   constructor(
     private readonly stage: HTMLElement,
@@ -110,9 +113,43 @@ export class InputController {
       on('auxclick', (e) => e.preventDefault()),
       onWindow('keydown', (e) => this.onKeyDown(e)),
       onWindow('keyup', (e) => this.onKeyUp(e)),
-      onWindow('blur', () => this.setSpace(false)),
+      onWindow('blur', () => {
+        this.setSpace(false);
+        this.webkitForcePressure = null;
+      }),
       onWindow('paste', (e) => this.onPaste(e)),
     ];
+    // Safari / WebKit proprietary Force Touch trackpad events on macOS.
+    const forceWillBegin = (e: Event) => {
+      // Blocks Safari's Look Up / QuickLook popup on Force Click and opts into continuous force updates.
+      e.preventDefault();
+    };
+    const forceChanged = (e: Event) => {
+      const target = e.target;
+      if (this.gesture?.kind !== 'draw' && !(target instanceof Node && stage.contains(target))) return;
+      const force = (e as WebKitForceMouseEvent).webkitForce;
+      const normalized = typeof force === 'number' ? normalizeWebkitForce(force) : null;
+      if (normalized !== null) {
+        this.webkitForcePressure = normalized;
+      } else if (this.gesture?.kind !== 'draw') {
+        this.webkitForcePressure = null;
+      }
+    };
+    const forceUp = (e: Event) => {
+      if (this.gesture?.kind === 'draw') return;
+      const force = (e as WebKitForceMouseEvent).webkitForce;
+      this.webkitForcePressure = typeof force === 'number' ? normalizeWebkitForce(force) : null;
+    };
+    stage.addEventListener('webkitmouseforcewillbegin', forceWillBegin, opts);
+    stage.addEventListener('webkitmouseforcedown', forceWillBegin, opts);
+    window.addEventListener('webkitmouseforcechanged', forceChanged, false);
+    window.addEventListener('webkitmouseforceup', forceUp, false);
+    offs.push(() => {
+      stage.removeEventListener('webkitmouseforcewillbegin', forceWillBegin);
+      stage.removeEventListener('webkitmouseforcedown', forceWillBegin);
+      window.removeEventListener('webkitmouseforcechanged', forceChanged);
+      window.removeEventListener('webkitmouseforceup', forceUp);
+    });
     // Safari's proprietary trackpad pinch events.
     const gestureStart = (e: Event) => {
       e.preventDefault();
@@ -251,7 +288,7 @@ export class InputController {
           dirty: null,
         };
         this.gesture = gesture;
-        this.addSamples(gesture, e);
+        this.addSamples(gesture, e, true);
         this.renderer.drawLiveNow();
         break;
       }
@@ -325,6 +362,7 @@ export class InputController {
     }
     this.gesture = null;
     this.activeType = null;
+    this.webkitForcePressure = null;
     this.renderer.invalidate(Layer.all);
     this.updateCursor();
   }
@@ -360,7 +398,7 @@ export class InputController {
 
     switch (g.kind) {
       case 'draw':
-        this.addSamples(g, e);
+        this.addSamples(g, e, false);
         this.renderer.drawLiveNow();
         break;
       case 'erase': {
@@ -421,10 +459,24 @@ export class InputController {
   }
 
   /** Feeds coalesced samples to the smoother and extends the committed outline incrementally. */
-  private addSamples(g: DrawGesture, e: PointerEvent): void {
+  private addSamples(g: DrawGesture, e: PointerEvent, isDownEvent: boolean): void {
+    const nativeState = readNativePressure();
+    const now = performance.now();
+    let lastPressure = g.lastCommitted?.pressure ?? null;
     for (const sample of coalesced(e)) {
       const c = this.toCanvas(sample.clientX, sample.clientY);
-      const point: InkPoint = { x: c.x, y: c.y, pressure: pointerPressure(e.pointerType, sample.pressure) };
+      const pressure = resolveSamplePressure({
+        pointerType: sample.pointerType || e.pointerType,
+        samplePressure: sample.pressure,
+        parentPressure: e.pressure,
+        lastPressure,
+        webkitForcePressure: this.webkitForcePressure,
+        nativeState,
+        isDownEvent,
+        now,
+      });
+      lastPressure = pressure;
+      const point: InkPoint = { x: c.x, y: c.y, pressure };
       const added = g.session.add(point);
       if (added.length > 0) {
         const segment = g.lastCommitted ? [g.lastCommitted, ...added] : added;
@@ -433,7 +485,17 @@ export class InputController {
       }
     }
     const predicted = typeof e.getPredictedEvents === 'function' ? e.getPredictedEvents() : [];
-    const pressure = g.lastCommitted?.pressure ?? pointerPressure(e.pointerType, e.pressure);
+    const pressure =
+      g.lastCommitted?.pressure ??
+      lastPressure ??
+      resolveSamplePressure({
+        pointerType: e.pointerType,
+        samplePressure: e.pressure,
+        webkitForcePressure: this.webkitForcePressure,
+        nativeState,
+        isDownEvent,
+        now,
+      });
     g.predicted = predicted.slice(0, 3).map((p) => ({ ...this.toCanvas(p.clientX, p.clientY), pressure }));
   }
 
@@ -466,6 +528,7 @@ export class InputController {
     if (g.pointerId !== e.pointerId) return;
     this.gesture = null;
     this.activeType = null;
+    this.webkitForcePressure = null;
     const store = this.store;
     const scale = this.scale;
 
