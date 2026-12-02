@@ -100,7 +100,7 @@ export function AppMenu({ store, ui, actions }: { store: AppStore; ui: UiSnapsho
             label={copy.view.palmRejection}
             hint={copy.view.palmRejectionHint}
             checked={prefs.palmRejection}
-            onChange={(v) => store.updatePrefs({ palmRejection: v })}
+            onChange={(v) => store.setPalmRejection(v)}
           />
           <div className="menu__separator" role="separator" />
           <MenuItem icon={<SettingsIcon size={18} />} label={copy.actions.openSettings} shortcut={modKey(',')} onClick={run(actions.openSettings)} />

@@ -143,6 +143,8 @@ export const copy: AppCopy = {
     bridgeStarted: (url: string) => `桥接服务已启动：${url}`,
     bridgeStopped: '桥接服务已停止',
     tokenCopied: '已复制配对 Token',
+    palmRejectionOn: '已开启防误触（仅手写笔可书写，单指触摸可平移）',
+    palmRejectionOff: '已关闭防误触（单指触摸可直接书写）',
   },
   shortcutsDialog: {
     title: '快捷键说明',

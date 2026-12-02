@@ -1,5 +1,5 @@
 /** Hand-tuned 24×24 line icons (1.6 px strokes, round caps) drawn for Inkboard. */
-import type { ReactNode, SVGProps } from 'react';
+import { useId, type ReactNode, type SVGProps } from 'react';
 
 type IconProps = SVGProps<SVGSVGElement> & { size?: number };
 
@@ -128,12 +128,25 @@ export const CheckIcon = (p: IconProps) => (
   </Icon>
 );
 
-export const PalmIcon = (p: IconProps) => (
-  <Icon {...p}>
-    <path d="M8.2 12.2V5.8a1.3 1.3 0 012.6 0v5.4M10.8 11.2V4.6a1.3 1.3 0 012.6 0v6.6M13.4 11.2V5.6a1.3 1.3 0 012.6 0v6.8" />
-    <path d="M16 12.4V8.6a1.3 1.3 0 012.6 0v5.6a6.6 6.6 0 01-6.6 6.6h-.4a6 6 0 01-4.9-2.6l-2.8-4a1.4 1.4 0 012.1-1.8l2.2 2" />
-  </Icon>
-);
+/** 防误触: a palm crossed by a slash (touch blocked), with a clear gap cut around the slash so it never reads as a pan hand. */
+export function PalmIcon(p: IconProps) {
+  const mask = `palm-slash-${useId().replace(/[^a-zA-Z0-9_-]/g, '')}`;
+  return (
+    <Icon {...p}>
+      <defs>
+        <mask id={mask} maskUnits="userSpaceOnUse" x="0" y="0" width="24" height="24">
+          <rect width="24" height="24" fill="#fff" stroke="none" />
+          <path d="M3 3l18 18" stroke="#000" strokeWidth={4.4} />
+        </mask>
+      </defs>
+      <g mask={`url(#${mask})`}>
+        <path d="M8.2 12.2V5.8a1.3 1.3 0 012.6 0v5.4M10.8 11.2V4.6a1.3 1.3 0 012.6 0v6.6M13.4 11.2V5.6a1.3 1.3 0 012.6 0v6.8" />
+        <path d="M16 12.4V8.6a1.3 1.3 0 012.6 0v5.6a6.6 6.6 0 01-6.6 6.6h-.4a6 6 0 01-4.9-2.6l-2.8-4a1.4 1.4 0 012.1-1.8l2.2 2" />
+      </g>
+      <path d="M4.2 4.2l15.6 15.6" />
+    </Icon>
+  );
+}
 
 export const TrashIcon = (p: IconProps) => (
   <Icon {...p}>

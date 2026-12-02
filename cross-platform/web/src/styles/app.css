@@ -259,6 +259,7 @@ kbd {
 .mini-button {
   appearance: none;
   border: 0;
+  padding: 0;
   background: transparent;
   cursor: default;
   display: grid;
@@ -276,11 +277,17 @@ kbd {
 }
 
 .tool-button:hover:not(:disabled),
-.split-button:hover:not(.is-active) .split-button__main,
-.split-button__menu:hover,
+.split-button:not(.is-active) .split-button__main:hover,
+.split-button:not(.is-active) .split-button__menu:hover,
 .mini-button:hover:not(:disabled) {
   background: rgb(0 0 0 / 0.05);
   color: var(--ink);
+}
+
+/* Active split buttons keep their tint; the hovered half only deepens it. */
+.split-button.is-active .split-button__main:hover,
+.split-button.is-active .split-button__menu:hover {
+  background: rgb(0 0 0 / 0.04);
 }
 
 .tool-button:active:not(:disabled),
@@ -302,6 +309,43 @@ kbd {
 
 .tool-button--danger {
   color: var(--danger);
+}
+
+/* Mode toggles (防误触) read as a switch, not as a selected drawing tool:
+   a neutral pressed pill plus a small status dot under the icon. */
+.tool-button--toggle {
+  position: relative;
+}
+
+.tool-button--toggle.is-on,
+.tool-button--toggle[aria-pressed='true'] {
+  background: rgb(0 0 0 / 0.06);
+  color: var(--ink);
+  box-shadow: inset 0 0 0 0.5px var(--hairline-strong);
+}
+
+.tool-button--toggle.is-on:hover:not(:disabled) {
+  background: rgb(0 0 0 / 0.09);
+}
+
+.tool-button--toggle::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  bottom: 3px;
+  width: 4px;
+  height: 4px;
+  margin-left: -2px;
+  border-radius: 50%;
+  background: var(--ok);
+  opacity: 0;
+  transform: scale(0.3);
+  transition: opacity 140ms ease, transform 140ms ease;
+}
+
+.tool-button--toggle.is-on::after {
+  opacity: 1;
+  transform: scale(1);
 }
 
 .tool-button--danger:hover:not(:disabled) {
@@ -327,14 +371,34 @@ kbd {
 }
 
 .split-button__main {
-  width: var(--button);
+  width: calc(var(--button) - 6px);
   border-radius: 10px 0 0 10px;
 }
 
 .split-button__menu {
-  width: 18px;
+  position: relative;
+  width: 17px;
   border-radius: 0 10px 10px 0;
   color: var(--ink-3);
+}
+
+/* Hairline between body and chevron so the pair reads as one split control. */
+.split-button__menu::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 27%;
+  bottom: 27%;
+  width: 1px;
+  background: currentColor;
+  opacity: 0.2;
+  transition: opacity 120ms ease;
+}
+
+.split-button:hover .split-button__menu::before,
+.split-button.is-open .split-button__menu::before,
+.split-button.is-active .split-button__menu::before {
+  opacity: 0.32;
 }
 
 .split-button.is-open .split-button__menu {
@@ -353,8 +417,9 @@ kbd {
   height: 30px;
 }
 
-.split-button__icon > svg {
-  margin-top: -5px;
+/* Only the pen carries an ink bar underneath; lift its glyph to balance the pair. */
+.split-button__icon--indicator > svg {
+  transform: translateY(-3px);
 }
 
 .ink-indicator {
@@ -2350,7 +2415,7 @@ select.field {
   }
 
   .split-button__menu {
-    width: 14px;
+    width: 15px;
   }
 
   .toolbar__divider {

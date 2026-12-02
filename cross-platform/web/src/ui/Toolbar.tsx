@@ -118,9 +118,9 @@ export function Toolbar({ store, ui, onInsertImage }: ToolbarProps) {
         <IconButton
           label={copy.view.palmRejection}
           hint={copy.view.palmRejectionHint}
-          active={prefs.palmRejection}
+          toggle
           pressed={prefs.palmRejection}
-          onClick={() => store.updatePrefs({ palmRejection: !prefs.palmRejection })}
+          onClick={() => store.setPalmRejection(!prefs.palmRejection)}
         >
           <PalmIcon />
         </IconButton>
@@ -140,18 +140,24 @@ interface IconButtonProps {
   hint?: string;
   active?: boolean;
   pressed?: boolean;
+  /** Mode switch (e.g. 防误触): styled as an on/off toggle driven by `pressed`, never like a selected tool. */
+  toggle?: boolean;
   disabled?: boolean;
   danger?: boolean;
   onClick: () => void;
   children: ReactNode;
 }
 
-export function IconButton({ label, shortcut, hint, active, pressed, disabled, danger, onClick, children }: IconButtonProps) {
+export function IconButton({ label, shortcut, hint, active, pressed, toggle, disabled, danger, onClick, children }: IconButtonProps) {
   const title = [shortcut ? `${label} (${shortcut})` : label, hint].filter(Boolean).join('\n');
+  const classes = ['tool-button'];
+  if (toggle) classes.push('tool-button--toggle');
+  if (toggle ? pressed : active) classes.push(toggle ? 'is-on' : 'is-active');
+  if (danger) classes.push('tool-button--danger');
   return (
     <button
       type="button"
-      className={`tool-button${active ? ' is-active' : ''}${danger ? ' tool-button--danger' : ''}`}
+      className={classes.join(' ')}
       aria-label={label}
       aria-pressed={pressed}
       title={title}
@@ -191,7 +197,7 @@ function ToolSplitButton({ label, shortcut, active, open, onSelect, onToggle, on
         onPointerDown={keepFocus}
         onClick={onSelect}
       >
-        <span className="split-button__icon">
+        <span className={`split-button__icon${indicator ? ' split-button__icon--indicator' : ''}`}>
           {children}
           {indicator}
         </span>

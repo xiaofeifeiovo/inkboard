@@ -144,6 +144,8 @@ export interface AppCopy {
     bridgeStarted: (url: string) => string;
     bridgeStopped: string;
     tokenCopied: string;
+    palmRejectionOn: string;
+    palmRejectionOff: string;
   };
   shortcutsDialog: {
     title: string;

@@ -424,6 +424,12 @@ export class AppStore {
     this.setTool('lasso');
   }
 
+  /** 防误触 only changes touch handling, so confirm every toggle with a toast (desktop users see no other effect). */
+  setPalmRejection(on: boolean): void {
+    this.updatePrefs({ palmRejection: on });
+    this.toast(on ? copy.toasts.palmRejectionOn : copy.toasts.palmRejectionOff, 'info', 2800);
+  }
+
   // MARK: - Viewport
 
   visibleRect(): Rect {
