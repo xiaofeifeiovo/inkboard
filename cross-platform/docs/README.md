@@ -14,13 +14,12 @@ Inkboard 是一款轻量、低延迟的矢量手写白板，专注于数学推�
 
 ---
 
-## 与仓库根目录 macOS AppKit 原版共存说明
+## 版本演进说明
 
-仓库根目录原有的纯 AppKit + Core Graphics macOS 版本作为稳定基准与参考实现**完整保留、零侵入**：
+早期仓库根目录的纯 Swift / AppKit macOS 原型已完成其参考使命并从代码库中移除，目前 macOS 与其余五端统一由 `cross-platform/` 构建，并继续保留以下兼容与回归保障：
 
-- **完全隔离**：根目录的 `Sources/`、`Package.swift`、`Support/`、`scripts/`、`test/`、`AGENTS.md` 等文件保持原样，不因跨平台开发而修改或破坏。
-- **双轨并行构建与验证**：你可以随时在根目录运行 macOS 原版构建与自检，同时在 `cross-platform/` 中开发与测试跨平台版。
-- **`.inkboard` v2 格式 100% 互通**：跨平台版严格遵守冻结的 `.inkboard` v2 JSON 规范（见 [inkboard-format-v2.md](./inkboard-format-v2.md)）。在 macOS 原版中保存的文稿（包括笔迹颜色、贴图、手动/AI 分块标签、AI 分组以及自动检查状态 `autoCheck`）均可在跨平台六端无损打开、继续自动检查并重新保存；跨平台版保存的文件也可在 macOS 原版中直接打开。
+- **`.inkboard` v1/v2 格式 100% 互通**：跨平台版严格遵守冻结的 `.inkboard` v2 JSON 规范（见 [inkboard-format-v2.md](./inkboard-format-v2.md)），历史上用原版 macOS 保存的文稿（笔迹颜色、贴图、分块标签、AI 分组与自动检查状态 `autoCheck`）均可无损打开与保存。
+- **Golden 回归基线持续生效**：根目录 `test/` 下的真实手写样本与 `cross-platform/golden/fixtures/` 冻结基线继续作为 Rust 与 WASM 自动化测试的校验依据。
 
 ---
 
@@ -130,29 +129,23 @@ cargo tauri android dev
 
 详细系统依赖、ACP 登录与 Bridge 配对步骤请参阅 [desktop-mobile-bridge-guide.md](./desktop-mobile-bridge-guide.md)。
 
-### 6. 并行验证 macOS AppKit 原版（在仓库根目录）
-
-```bash
-INKBOARD_BUILD_DIR=/tmp/inkboard-check scripts/build.sh check
-```
-
 ---
 
 ## 目录结构
 
 ```text
 cross-platform/
-├── Cargo.toml                           # Rust Workspace（inkboard-core / wasm / acp / bridge）
+├── Cargo.toml                           # Rust Workspace（inkboard-core / wasm / acp / bridge / tauri）
 ├── contracts/
 │   ├── ARCHITECTURE_CONTRACT.md         # Stage 0 / Stage 1 跨平台架构契约
 │   ├── STAGE2_CONTRACT.md               # Stage 2 AI 管线与矢量 PDF 导出契约
 │   └── STAGE3_CONTRACT.md               # Stage 3 ACP / Bridge / Tauri v2 IPC 契约
-├── golden/                              # Swift Golden 提取脚本与回归基线夹具
+├── golden/                              # 冻结 Golden 回归基线夹具与 Schema
 │   ├── fixtures/
 │   │   ├── core-vectors-golden.json     # Stage 0 核心几何与算子 Golden 基线
 │   │   ├── real-samples-golden.json     # test/ 下 5 份真实样本分块与装页基线
 │   │   └── stage2-vectors-golden.json   # Stage 2 自动检查、MathML 与 PDF 布局基线
-│   └── tools/                           # Swift 提取工具（export_golden / export_stage2_golden）
+│   └── schema/                          # JSON Schema 定义
 ├── crates/
 │   ├── inkboard-core/                   # 纯 Rust 核心引擎（零 UI / OS 依赖）
 │   │   └── src/
