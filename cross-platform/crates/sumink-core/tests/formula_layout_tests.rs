@@ -1,7 +1,7 @@
 //! Display-formula segmentation on synthetic ink: a fraction followed by an open integral with
 //! a raised limit, rows that sit close only through that raised ink, later insertions and stray
 //! taps. Built from simple polylines with a fixed text height, so no local sample is needed.
-use inkboard_core::*;
+use sumink_core::*;
 
 const H: f64 = 16.;
 

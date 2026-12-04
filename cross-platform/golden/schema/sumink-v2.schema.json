@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "Inkboard document",
+  "title": "Sumink document",
   "description": "Version 2 writer format. Version 1 ink-only documents require only version and strokes. The reader also accepts legacy or invalid colors and falls back to black.",
   "type": "object",
   "additionalProperties": false,

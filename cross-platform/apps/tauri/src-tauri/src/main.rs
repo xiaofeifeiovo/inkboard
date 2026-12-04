@@ -2,5 +2,5 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 fn main() {
-    inkboard_desktop_lib::run()
+    sumink_desktop_lib::run()
 }

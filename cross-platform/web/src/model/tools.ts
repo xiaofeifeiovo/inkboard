@@ -1,4 +1,4 @@
-/** Tool presets — identical to macOS Inkboard `Tool.swift` and ARCHITECTURE_CONTRACT §5. */
+/** Tool presets — identical to macOS Sumink `Tool.swift` and ARCHITECTURE_CONTRACT §5. */
 import type { StrokeColor } from '../wasm/contract';
 import type { AppCopy } from '../ui/copyTypes';
 

@@ -1,9 +1,9 @@
 {
-  "name": "inkboard-web",
+  "name": "sumink-web",
   "private": true,
   "version": "0.1.0",
   "type": "module",
-  "description": "Inkboard cross-platform handwriting whiteboard (Web / PWA client).",
+  "description": "Sumink cross-platform handwriting whiteboard (Web / PWA client).",
   "scripts": {
     "dev": "vite",
     "build": "tsc -p tsconfig.json --noEmit && vite build",
@@ -11,7 +11,7 @@
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "vitest run",
     "test:watch": "vitest",
-    "build:wasm": "PATH=\"$HOME/.cargo/bin:$PATH\" wasm-pack build ../crates/inkboard-wasm --target web --out-dir ../../web/src/wasm/pkg"
+    "build:wasm": "PATH=\"$HOME/.cargo/bin:$PATH\" wasm-pack build ../crates/sumink-wasm --target web --out-dir ../../web/src/wasm/pkg"
   },
   "dependencies": {
     "react": "^19.3.1",

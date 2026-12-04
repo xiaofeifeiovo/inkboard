@@ -1,5 +1,5 @@
 //! File I/O for the IPC commands: plain path helpers (unit-tested without a runtime), native
-//! open/save dialogs (`tauri-plugin-dialog`), and native vector-PDF export via `inkboard-core`.
+//! open/save dialogs (`tauri-plugin-dialog`), and native vector-PDF export via `sumink-core`.
 
 use serde::{Deserialize, Serialize};
 use std::{
@@ -37,7 +37,7 @@ impl SavedFile {
 }
 
 /// Contract `PdfExportOptions`: every field optional; missing ones keep
-/// [`inkboard_core::PdfLayoutOptions::default`] (A4 portrait, margin 36, min width 720, padding 8).
+/// [`sumink_core::PdfLayoutOptions::default`] (A4 portrait, margin 36, min width 720, padding 8).
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct PdfExportOptions {
@@ -49,12 +49,12 @@ pub struct PdfExportOptions {
     pub title: Option<String>,
 }
 
-impl From<PdfExportOptions> for inkboard_core::PdfLayoutOptions {
+impl From<PdfExportOptions> for sumink_core::PdfLayoutOptions {
     fn from(o: PdfExportOptions) -> Self {
-        let d = inkboard_core::PdfLayoutOptions::default();
-        inkboard_core::PdfLayoutOptions {
+        let d = sumink_core::PdfLayoutOptions::default();
+        sumink_core::PdfLayoutOptions {
             title: o.title,
-            page_size: inkboard_core::Size {
+            page_size: sumink_core::Size {
                 width: o.page_width.unwrap_or(d.page_size.width),
                 height: o.page_height.unwrap_or(d.page_size.height),
             },
@@ -73,7 +73,7 @@ pub fn file_name(path: &Path) -> String {
         .unwrap_or_else(|| path.to_string_lossy().into_owned())
 }
 
-/// `foo/bar.inkboard` → `foo/bar.md` (the global-conversion transcript lives next to the board).
+/// `foo/bar.sumink` → `foo/bar.md` (the global-conversion transcript lives next to the board).
 pub fn sibling_markdown_path(board_path: &Path) -> PathBuf {
     board_path.with_extension("md")
 }
@@ -89,11 +89,15 @@ pub fn ensure_extension(path: PathBuf, extensions: &[String]) -> PathBuf {
     }
 }
 
-/// True for a path that names an `.inkboard` file (case-insensitive extension).
+/// Board file extensions, primary first. `.inkboard` is the legacy (pre-rename) extension and is
+/// still opened for backward compatibility.
+pub const BOARD_EXTENSIONS: [&str; 2] = ["sumink", "inkboard"];
+
+/// True for a path that names a `.sumink` (or legacy `.inkboard`) file (case-insensitive extension).
 pub fn is_board_path(path: &Path) -> bool {
     path.extension()
         .and_then(|e| e.to_str())
-        .is_some_and(|e| e.eq_ignore_ascii_case("inkboard"))
+        .is_some_and(|e| BOARD_EXTENSIONS.iter().any(|b| e.eq_ignore_ascii_case(b)))
 }
 
 // MARK: - Read / write
@@ -116,7 +120,7 @@ pub fn write_bytes_file(path: &Path, bytes: &[u8]) -> Result<SavedFile, String> 
         .parent()
         .filter(|p| !p.as_os_str().is_empty())
         .unwrap_or_else(|| Path::new("."));
-    let tmp = dir.join(format!(".{}.inkboard-tmp", file_name(path)));
+    let tmp = dir.join(format!(".{}.sumink-tmp", file_name(path)));
     let result = (|| {
         let mut file = fs::File::create(&tmp)?;
         file.write_all(bytes)?;
@@ -143,13 +147,13 @@ pub fn save_sibling_markdown(board_path: &Path, content: &str) -> Result<SavedFi
 
 // MARK: - PDF
 
-/// Board JSON (`.inkboard` file format) → vector PDF 1.4 bytes; `None` for an empty board.
+/// Board JSON (`.sumink` file format) → vector PDF 1.4 bytes; `None` for an empty board.
 pub fn export_pdf_native(
     board_json: &str,
     options: Option<PdfExportOptions>,
 ) -> Result<Option<Vec<u8>>, String> {
-    let board = inkboard_core::decode_json(board_json).map_err(|e| format!("文稿格式无效：{e}"))?;
-    Ok(inkboard_core::export_pdf(
+    let board = sumink_core::decode_json(board_json).map_err(|e| format!("文稿格式无效：{e}"))?;
+    Ok(sumink_core::export_pdf(
         &board,
         options.unwrap_or_default().into(),
     ))
@@ -178,12 +182,12 @@ fn file_dialog<R: Runtime>(app: &tauri::AppHandle<R>) -> FileDialogBuilder<R> {
     dialog
 }
 
-/// Native open panel for `.inkboard` files; `None` when cancelled.
+/// Native open panel for `.sumink` (and legacy `.inkboard`) files; `None` when cancelled.
 pub async fn open_board_dialog<R: Runtime>(
     app: &tauri::AppHandle<R>,
 ) -> Result<Option<NativeFile>, String> {
     let (tx, rx) = tokio::sync::oneshot::channel();
-    let dialog = file_dialog(app).add_filter("Inkboard", &["inkboard"]);
+    let dialog = file_dialog(app).add_filter("Sumink", &["sumink", "inkboard"]);
     dialog.pick_file(move |file| {
         let _ = tx.send(file);
     });
@@ -220,7 +224,7 @@ mod tests {
 
     fn scratch(name: &str) -> PathBuf {
         let dir = std::env::temp_dir().join(format!(
-            "inkboard-desktop-test-{}-{name}",
+            "sumink-desktop-test-{}-{name}",
             std::process::id()
         ));
         let _ = fs::remove_dir_all(&dir);
@@ -231,16 +235,21 @@ mod tests {
     #[test]
     fn sibling_markdown_paths() {
         assert_eq!(
-            sibling_markdown_path(Path::new("foo/bar.inkboard")),
+            sibling_markdown_path(Path::new("foo/bar.sumink")),
             PathBuf::from("foo/bar.md")
         );
         assert_eq!(
-            sibling_markdown_path(Path::new("/Users/me/笔记/多元统计分析.inkboard")),
+            sibling_markdown_path(Path::new("/Users/me/笔记/多元统计分析.sumink")),
             PathBuf::from("/Users/me/笔记/多元统计分析.md")
         );
         assert_eq!(
-            sibling_markdown_path(Path::new("a/b.c/指数函数 线性组合.v2.inkboard")),
+            sibling_markdown_path(Path::new("a/b.c/指数函数 线性组合.v2.sumink")),
             PathBuf::from("a/b.c/指数函数 线性组合.v2.md")
+        );
+        // Legacy `.inkboard` boards keep their transcript next to them too.
+        assert_eq!(
+            sibling_markdown_path(Path::new("/Users/me/笔记/旧白板.inkboard")),
+            PathBuf::from("/Users/me/笔记/旧白板.md")
         );
         assert_eq!(
             sibling_markdown_path(Path::new("无扩展名")),
@@ -250,20 +259,25 @@ mod tests {
 
     #[test]
     fn extension_and_board_detection() {
-        let exts = vec!["inkboard".to_string()];
+        let exts = vec!["sumink".to_string()];
         assert_eq!(
             ensure_extension(PathBuf::from("/t/笔记"), &exts),
-            PathBuf::from("/t/笔记.inkboard")
+            PathBuf::from("/t/笔记.sumink")
         );
         assert_eq!(
-            ensure_extension(PathBuf::from("/t/a.inkboard"), &exts),
-            PathBuf::from("/t/a.inkboard")
+            ensure_extension(PathBuf::from("/t/a.sumink"), &exts),
+            PathBuf::from("/t/a.sumink")
         );
         assert_eq!(
             ensure_extension(PathBuf::from("/t/a"), &[]),
             PathBuf::from("/t/a")
         );
-        assert!(is_board_path(Path::new("/x/草稿.INKBOARD")));
+        assert!(is_board_path(Path::new("/x/草稿.sumink")));
+        assert!(is_board_path(Path::new("/x/草稿.SUMINK")));
+        // Backward compatibility: legacy `.inkboard` boards are still recognised.
+        assert!(is_board_path(Path::new("/x/旧草稿.inkboard")));
+        assert!(is_board_path(Path::new("/x/旧草稿.INKBOARD")));
+        assert!(!is_board_path(Path::new("/x/a.sumink-tmp")));
         assert!(!is_board_path(Path::new("/x/a.md")));
         assert!(!is_board_path(Path::new("--flag")));
     }
@@ -272,12 +286,12 @@ mod tests {
     fn write_read_roundtrip_in_nested_chinese_dirs() {
         let dir = scratch("rw").join("嵌套").join("目录");
         fs::create_dir_all(&dir).unwrap();
-        let board = dir.join("测试 白板.inkboard");
+        let board = dir.join("测试 白板.sumink");
         let saved = write_text_file(&board, "{\"version\":2,\"strokes\":[]}").unwrap();
-        assert_eq!(saved.name, "测试 白板.inkboard");
+        assert_eq!(saved.name, "测试 白板.sumink");
         let read = read_text_file(&board).unwrap();
         assert_eq!(read.content, "{\"version\":2,\"strokes\":[]}");
-        assert_eq!(read.name, "测试 白板.inkboard");
+        assert_eq!(read.name, "测试 白板.sumink");
 
         let md = save_sibling_markdown(&board, "# 标题\n").unwrap();
         assert_eq!(md.name, "测试 白板.md");
@@ -292,13 +306,13 @@ mod tests {
         let leftovers: Vec<_> = fs::read_dir(&dir)
             .unwrap()
             .filter_map(|e| e.ok())
-            .filter(|e| e.file_name().to_string_lossy().ends_with(".inkboard-tmp"))
+            .filter(|e| e.file_name().to_string_lossy().ends_with(".sumink-tmp"))
             .collect();
         assert!(leftovers.is_empty());
 
-        assert!(read_text_file(&dir.join("缺失.inkboard"))
+        assert!(read_text_file(&dir.join("缺失.sumink"))
             .unwrap_err()
-            .contains("缺失.inkboard"));
+            .contains("缺失.sumink"));
         assert!(write_text_file(&dir.join("不存在的目录").join("x.md"), "x").is_err());
         assert!(save_sibling_markdown(Path::new(""), "x").is_err());
         fs::remove_dir_all(scratch("rw")).unwrap();
@@ -306,6 +320,8 @@ mod tests {
 
     #[test]
     fn native_pdf_from_real_sample() {
+        // The regression sample is a legacy `.inkboard` file: reading it also covers backward
+        // compatibility with boards saved before the rename.
         let sample = concat!(
             env!("CARGO_MANIFEST_DIR"),
             "/../../../../test/test.inkboard"
@@ -342,11 +358,11 @@ mod tests {
     fn pdf_options_deserialize_from_contract_shape() {
         let o: PdfExportOptions =
             serde_json::from_str(r#"{"pageWidth":100,"title":null}"#).unwrap();
-        let layout: inkboard_core::PdfLayoutOptions = o.into();
+        let layout: sumink_core::PdfLayoutOptions = o.into();
         assert_eq!(layout.page_size.width, 100.0);
         assert_eq!(
             layout.page_size.height,
-            inkboard_core::PdfLayoutOptions::default().page_size.height
+            sumink_core::PdfLayoutOptions::default().page_size.height
         );
     }
 }

@@ -5,7 +5,7 @@
  * the `StrokeGeometry` outlines, batched by consecutive colour), pictures are embedded upright
  * under the ink (JPEG passed through as `/DCTDecode`, PNG decoded into RGB + `/SMask` alpha).
  *
- * Pure TypeScript (no DOM): it runs in Node tests. Wave 2 replaces it with `inkboard-core::pdf`.
+ * Pure TypeScript (no DOM): it runs in Node tests. Wave 2 replaces it with `sumink-core::pdf`.
  */
 import type { BoardState, InkBlock, InkPage, LayoutOptions, LayoutResult, PageOptions, PdfExportOptions, Rect, StrokeRecord } from '../contract';
 import { PATH_CMD_CLOSE, PATH_CMD_CUBIC_TO, PATH_CMD_LINE_TO, PATH_CMD_MOVE_TO } from '../contract';
@@ -456,6 +456,6 @@ export function exportPdf(core: PdfEngineCore, board: BoardState, options?: PdfE
 
   w.object(pagesId, `<< /Type /Pages /Kids [${pageIds.map((id) => `${id} 0 R`).join(' ')}] /Count ${pageIds.length} >>`);
   w.object(catalogId, `<< /Type /Catalog /Pages ${pagesId} 0 R >>`);
-  w.object(infoId, `<< /Creator (Inkboard)${o.title ? ` /Title ${pdfString(o.title)}` : ''} >>`);
+  w.object(infoId, `<< /Creator (Sumink)${o.title ? ` /Title ${pdfString(o.title)}` : ''} >>`);
   return w.finish(catalogId, infoId);
 }

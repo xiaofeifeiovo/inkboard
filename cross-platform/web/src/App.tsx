@@ -76,14 +76,14 @@ export function App({ store, engine, platformInfo = WEB_PLATFORM_INFO }: { store
         store.toast(copy.toasts.openedFile(fileName), 'success');
         if (hasAutoCheck) store.toast(copy.toasts.autoCheckPreservedHint, 'info', 4200);
       } catch (error) {
-        console.error('[inkboard] open failed', error);
+        console.error('[sumink] open failed', error);
         store.toast(copy.toasts.invalidFile, 'error');
       }
     },
     [store],
   );
 
-  /** Desktop: a `.inkboard` opened from Finder / Explorer (double-click, 打开方式, drag onto the icon). */
+  /** Desktop: a `.sumink` (or legacy `.inkboard`) opened from Finder / Explorer (double-click, 打开方式, drag onto the icon). */
   const openPath = useCallback(
     async (path: string) => {
       if (!confirmDiscard()) return;
@@ -91,7 +91,7 @@ export function App({ store, engine, platformInfo = WEB_PLATFORM_INFO }: { store
         const file = await adapter.readBoardPath(path);
         loadText(file.content, file.name, null, file.path || path);
       } catch (error) {
-        console.error('[inkboard] open path failed', error);
+        console.error('[sumink] open path failed', error);
         store.toast(copy.toasts.invalidFile, 'error');
       }
     },
@@ -119,7 +119,7 @@ export function App({ store, engine, platformInfo = WEB_PLATFORM_INFO }: { store
           const file = await adapter.openBoardFile();
           if (file) loadText(file.content, file.name, (file.handle as FileHandleLike | undefined) ?? null, file.path || null);
         } catch (error) {
-          console.error('[inkboard] open failed', error);
+          console.error('[sumink] open failed', error);
           store.toast(copy.toasts.invalidFile, 'error');
         }
       },
@@ -136,7 +136,7 @@ export function App({ store, engine, platformInfo = WEB_PLATFORM_INFO }: { store
           store.markFileSaved(baseName(result.name), (result.handle as FileHandleLike | undefined) ?? null, result.path || null);
           store.toast(copy.toasts.savedFile(result.name), 'success');
         } catch (error) {
-          console.error('[inkboard] save failed', error);
+          console.error('[sumink] save failed', error);
           store.toast(errorText(error), 'error');
         }
       },
@@ -167,14 +167,14 @@ export function App({ store, engine, platformInfo = WEB_PLATFORM_INFO }: { store
           try {
             bytes = await adapter.exportPdfNative(store.serialize(), { title: name });
           } catch (error) {
-            console.warn('[inkboard] native PDF export failed, using the engine', error);
+            console.warn('[sumink] native PDF export failed, using the engine', error);
           }
         }
         if (!bytes) {
           try {
             bytes = engine.exportPdf(store.board, { title: name });
           } catch (error) {
-            console.error('[inkboard] PDF export failed', error);
+            console.error('[sumink] PDF export failed', error);
           }
         }
         if (!bytes) {
@@ -281,7 +281,7 @@ export function App({ store, engine, platformInfo = WEB_PLATFORM_INFO }: { store
       (paths) => {
         if (alive && paths.length > 0) void openPathRef.current(paths[paths.length - 1]);
       },
-      (error) => console.warn('[inkboard] take_pending_open_files failed', error),
+      (error) => console.warn('[sumink] take_pending_open_files failed', error),
     );
     return () => {
       alive = false;

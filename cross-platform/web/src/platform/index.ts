@@ -48,7 +48,7 @@ export async function resolvePlatformInfo(adapter: PlatformAdapter = platform())
   try {
     return await adapter.info();
   } catch (error) {
-    console.warn('[inkboard] platform_info failed', error);
+    console.warn('[sumink] platform_info failed', error);
     return WEB_PLATFORM_INFO;
   }
 }

@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { AISettingsStore, CONFIG_KEY } from '../ai/settings';
+import { baseName, isBoardFileName, normalizeSuminkFileName } from '../model/fileIO';
 import { createPlatformAdapter, platform, resolvePlatformInfo, setPlatformAdapter, WEB_PLATFORM_INFO } from './index';
 import { createTauriAdapter, internalsIpc, isTauriRuntime, type TauriIpc } from './tauriAdapter';
 import { MENU_ACTION_EVENT, OPEN_FILE_EVENT, type MenuAction, type PlatformInfoDto } from './types';
@@ -136,7 +137,7 @@ describe('Tauri adapter IPC payloads (STAGE3_CONTRACT §4)', () => {
       file_save_text: (a) => ({ path: '/tmp/' + a.suggestedName, name: a.suggestedName }),
       file_save_bytes: (a) => ({ path: '/tmp/' + a.suggestedName, name: a.suggestedName }),
       export_pdf_native: () => [37, 80, 68, 70],
-      take_pending_open_files: () => ['/a/b.inkboard'],
+      take_pending_open_files: () => ['/a/b.sumink'],
     });
     const adapter = createTauriAdapter({ ipc, fallback: createWebAdapter({ storage: null }) });
     await adapter.openAiRequest({ baseUrl: 'https://api.test/v1', path: 'models', method: 'GET', apiKey: 'k' });
@@ -146,13 +147,13 @@ describe('Tauri adapter IPC payloads (STAGE3_CONTRACT §4)', () => {
     await adapter.acpConversationClose('conv');
     await adapter.acpPrune([{ command: 'agy', arguments: 'acp' }]);
     await adapter.bridgeStart({ port: 18420, lan: true, token: null });
-    const saved = await adapter.saveBoardFile({ path: '/docs/a.inkboard', suggestedName: 'a', content: '{}', saveAs: false });
-    await adapter.saveBoardFile({ path: '/docs/a.inkboard', suggestedName: 'a', content: '{}', saveAs: true });
+    const saved = await adapter.saveBoardFile({ path: '/docs/a.sumink', suggestedName: 'a', content: '{}', saveAs: false });
+    await adapter.saveBoardFile({ path: '/docs/a.sumink', suggestedName: 'a', content: '{}', saveAs: true });
     await adapter.saveBinaryFile({ suggestedName: 'a.png', filterName: 'PNG', extensions: ['png'], bytes: new Uint8Array([1, 2]), mimeType: 'image/png' });
     const pdf = await adapter.exportPdfNative('{"version":2}', { title: 'A' });
     expect(Array.from(pdf!)).toEqual([37, 80, 68, 70]);
-    expect(await adapter.takePendingOpenFiles()).toEqual(['/a/b.inkboard']);
-    expect(saved).toEqual({ path: '/tmp/a.inkboard', name: 'a.inkboard' });
+    expect(await adapter.takePendingOpenFiles()).toEqual(['/a/b.sumink']);
+    expect(saved).toEqual({ path: '/tmp/a.sumink', name: 'a.sumink' });
 
     const byCommand = (name: string) => calls.filter((c) => c.command === name).map((c) => c.args);
     expect(byCommand('openai_http_request')).toEqual([{ request: { baseUrl: 'https://api.test/v1', path: 'models', method: 'GET', apiKey: 'k' } }]);
@@ -162,8 +163,8 @@ describe('Tauri adapter IPC payloads (STAGE3_CONTRACT §4)', () => {
     expect(byCommand('acp_prune')[0]).toEqual({ active: [{ command: 'agy', arguments: 'acp' }] });
     expect(byCommand('bridge_start')[0]).toEqual({ request: { port: 18420, lan: true, token: null } });
     expect(byCommand('file_save_text')).toEqual([
-      { path: '/docs/a.inkboard', suggestedName: 'a.inkboard', filterName: 'Inkboard', extensions: ['inkboard'], content: '{}' },
-      { path: null, suggestedName: 'a.inkboard', filterName: 'Inkboard', extensions: ['inkboard'], content: '{}' },
+      { path: '/docs/a.sumink', suggestedName: 'a.sumink', filterName: 'Sumink', extensions: ['sumink'], content: '{}' },
+      { path: null, suggestedName: 'a.sumink', filterName: 'Sumink', extensions: ['sumink'], content: '{}' },
     ]);
     expect(byCommand('file_save_bytes')[0]).toEqual({ suggestedName: 'a.png', filterName: 'PNG', extensions: ['png'], bytes: [1, 2] });
     expect(byCommand('export_pdf_native')[0]).toEqual({ boardJson: '{"version":2}', options: { title: 'A' } });
@@ -176,13 +177,16 @@ describe('Tauri adapter IPC payloads (STAGE3_CONTRACT §4)', () => {
     const opened: string[] = [];
     const off = adapter.subscribeEvents({ menuAction: (a) => actions.push(a), openFile: (p) => opened.push(p) });
     await flush();
+    expect(OPEN_FILE_EVENT).toBe('sumink://open-file');
+    expect(MENU_ACTION_EVENT).toBe('sumink://menu-action');
     emit(MENU_ACTION_EVENT, { action: 'export-pdf' });
     emit(MENU_ACTION_EVENT, { action: 'rm -rf' });
     emit(MENU_ACTION_EVENT, null);
-    emit(OPEN_FILE_EVENT, { path: '/Users/me/notes.inkboard' });
+    emit(OPEN_FILE_EVENT, { path: '/Users/me/notes.sumink' });
+    emit(OPEN_FILE_EVENT, { path: '/Users/me/legacy.inkboard' });
     emit(OPEN_FILE_EVENT, { path: 42 });
     expect(actions).toEqual(['export-pdf']);
-    expect(opened).toEqual(['/Users/me/notes.inkboard']);
+    expect(opened).toEqual(['/Users/me/notes.sumink', '/Users/me/legacy.inkboard']);
     off();
     expect([...listeners.values()].every((s) => s.size === 0)).toBe(true);
     emit(MENU_ACTION_EVENT, { action: 'save' });
@@ -197,11 +201,44 @@ describe('Tauri adapter IPC payloads (STAGE3_CONTRACT §4)', () => {
     const adapter = createTauriAdapter({ ipc, fallback });
     const info = await adapter.info();
     expect(info).toMatchObject({ runtime: 'tauri', os: 'android', isMobile: true, supportsNativeFiles: false, supportsKeychain: false });
+    expect(SECRET_PREFIX).toBe('sumink.secret.');
     await adapter.setSecret('provider:x', 's');
     expect(storage.getItem(SECRET_PREFIX + 'provider:x')).toBe('s');
     await adapter.saveBinaryFile({ suggestedName: 'a.pdf', filterName: 'PDF', extensions: ['pdf'], bytes: new Uint8Array([1]), mimeType: 'application/pdf' });
     expect(downloads).toEqual(['a.pdf']);
     expect(calls.map((c) => c.command)).toEqual(['platform_info']);
+  });
+
+  it('keeps .inkboard compatibility on open/in-place save and normalizes new saves to .sumink', async () => {
+    expect(baseName('notes.sumink')).toBe('notes');
+    expect(baseName('notes.inkboard')).toBe('notes');
+    expect(baseName('NOTES.INKBOARD')).toBe('NOTES');
+    expect(isBoardFileName('notes.sumink')).toBe(true);
+    expect(isBoardFileName('notes.inkboard')).toBe(true);
+    expect(isBoardFileName('notes.png')).toBe(false);
+    expect(normalizeSuminkFileName('notes')).toBe('notes.sumink');
+    expect(normalizeSuminkFileName('notes.sumink')).toBe('notes.sumink');
+    expect(normalizeSuminkFileName('notes.SUMINK')).toBe('notes.SUMINK');
+    expect(normalizeSuminkFileName('notes.inkboard')).toBe('notes.sumink');
+    expect(normalizeSuminkFileName('notes.INKBOARD')).toBe('notes.sumink');
+
+    const { ipc, calls } = fakeIpc(desktopInfo, {
+      file_save_text: (a) => ({ path: a.path ?? '/tmp/' + a.suggestedName, name: a.suggestedName }),
+    });
+    const downloads: string[] = [];
+    const web = createWebAdapter({ storage: null, env: { userAgent: 'Windows NT 10.0', maxTouchPoints: 0 }, download: (_b, n) => downloads.push(n) });
+    const tauri = createTauriAdapter({ ipc, fallback: web });
+
+    await tauri.saveBoardFile({ path: '/docs/old.inkboard', suggestedName: 'old.inkboard', content: '{}', saveAs: false });
+    await tauri.saveBoardFile({ path: '/docs/old.inkboard', suggestedName: 'old.inkboard', content: '{}', saveAs: true });
+    expect(calls.filter((c) => c.command === 'file_save_text').map((c) => c.args)).toEqual([
+      { path: '/docs/old.inkboard', suggestedName: 'old.sumink', filterName: 'Sumink', extensions: ['sumink'], content: '{}' },
+      { path: null, suggestedName: 'old.sumink', filterName: 'Sumink', extensions: ['sumink'], content: '{}' },
+    ]);
+
+    await web.saveBoardFile({ suggestedName: 'old.inkboard', content: '{}', saveAs: false });
+    await web.saveBoardFile({ suggestedName: 'fresh', content: '{}', saveAs: false });
+    expect(downloads).toEqual(['old.sumink', 'fresh.sumink']);
   });
 });
 

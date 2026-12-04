@@ -1,12 +1,12 @@
-# `.inkboard` v2 文件格式规范
+# `.sumink` v2 文件格式规范（兼容 `.inkboard`）
 
-本文档定义 Inkboard 跨平台版与 macOS AppKit 原版共同遵守的 **冻结 `.inkboard` v2 JSON 文件格式**。该格式由 macOS 参考实现 `Sources/InkboardCore/BoardStore.swift` 与跨平台契约 `cross-platform/contracts/ARCHITECTURE_CONTRACT.md` 共同锁定，保证所有平台读写 100% 双向互通。
+本文档定义 Sumink（原 Inkboard）遵守的 **冻结 `.sumink` v2 JSON 文件格式**。该格式与历史上 macOS 原型使用的 `.inkboard` v1/v2 JSON 结构完全一致，由跨平台契约 `cross-platform/contracts/ARCHITECTURE_CONTRACT.md` 锁定，保证所有平台读写 100% 双向互通。
 
 ---
 
 ## 1. 基本约定
 
-- **编码**：UTF-8 编码的标准 JSON 文档，文件扩展名为 `.inkboard`（macOS UTI：`local.inkboard.board`）。
+- **编码**：UTF-8 编码的标准 JSON 文档，默认文件扩展名为 `.sumink`（macOS UTI：`local.sumink.board`，MIME：`application/x-sumink+json`），打开时向下兼容旧版 `.inkboard` 文件。
 - **画布坐标系**：浮点数画布单位（`f64`），原点位于左上角，**x 轴向右、y 轴向下**。
 - **坐标与压力舍入规则（1/100 舍入）**：写入 `strokes[].points`（每个点的 `x, y, pressure`）与 `images[].frame`（`x, y, width, height`）时，统一按以下公式保留至 0.01 精度，以减小文件体积并使 diff 稳定：
   $$\text{round}_{100}(v) = \frac{\operatorname{round}(v \times 100.0)}{100.0}$$
@@ -207,7 +207,7 @@
 
 ## 5. 跨版本无损互通保证
 
-在 Stage 1（Web / PWA 尚未上线 AI 自动检查 UI 之前），跨平台版仍对 `.inkboard` v2 提供**端到端无损兼容承诺**：
+跨平台版对 `.sumink` / `.inkboard` v2 提供**端到端无损兼容承诺**：
 
-- **保留未知/未来阶段业务状态**：在 Web Stage 1 中打开一份由 macOS 原版保存、包含完整 `labels`、`groups` 与 `autoCheck` 数据的 `.inkboard` 文稿时，`inkboard-core` 会完整解码并在内存中保留 `autoCheck` 状态（界面给予温和提示「已保留文稿中的自动检查记录」）。
-- **编辑后再保存不丢数据**：用户在 Web 端增删笔迹、平移内容或贴图后重新保存为 `.inkboard` 时，除按 §4.3 规则清理已彻底删除的失效引用外，所有未受影响的 `autoCheck` 开关、块级判定、已忽视标记与固定页 Markdown 均原样写回，再次用 macOS 原版打开时自动检查状态与历史固定页完好无损。
+- **保留未知/未来阶段业务状态**：打开一份包含完整 `labels`、`groups` 与 `autoCheck` 数据的 `.sumink` 或历史 `.inkboard` 文稿时，`sumink-core` 会完整解码并在内存中保留 `autoCheck` 状态。
+- **编辑后再保存不丢数据**：用户在增删笔迹、平移内容或贴图后重新保存为 `.sumink` 时，除按 §4.3 规则清理已彻底删除的失效引用外，所有未受影响的 `autoCheck` 开关、块级判定、已忽视标记与固定页 Markdown 均原样写回，保持跨平台与历史文稿无损互通。

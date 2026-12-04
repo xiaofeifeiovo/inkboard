@@ -1,5 +1,5 @@
 /**
- * `.inkboard` import/export through `InkEngineApi` (the same calls Wave 2 routes to Rust).
+ * `.sumink` (and legacy `.inkboard`) import/export through `InkEngineApi` (the same calls Wave 2 routes to Rust).
  */
 import { existsSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -14,7 +14,7 @@ const C = '33333333-3333-4333-8333-333333333333';
 const IMG = '44444444-4444-4444-8444-444444444444';
 
 function sample(): BoardState {
-  return engine.decodeInkboardJson(
+  return engine.decodeSuminkJson(
     JSON.stringify({
       version: 2,
       strokes: [
@@ -29,7 +29,7 @@ function sample(): BoardState {
   );
 }
 
-describe('decodeInkboardJson', () => {
+describe('decodeSuminkJson', () => {
   it('reads strokes, colours, images, labels and groups', () => {
     const board = sample();
     expect(board.strokes.map((s) => s.id)).toEqual([B, A]); // C has < 3 floats → dropped; ids uppercased
@@ -44,20 +44,20 @@ describe('decodeInkboardJson', () => {
   });
 
   it('opens version 1 files (ink only)', () => {
-    const board = engine.decodeInkboardJson(JSON.stringify({ version: 1, strokes: [{ id: A, width: 2, points: [0, 0, 0.5, 1, 1, 0.5] }] }));
+    const board = engine.decodeSuminkJson(JSON.stringify({ version: 1, strokes: [{ id: A, width: 2, points: [0, 0, 0.5, 1, 1, 0.5] }] }));
     expect(board.strokes).toHaveLength(1);
     expect(board.images).toEqual([]);
   });
 
   it('rejects non-board JSON', () => {
-    expect(() => engine.decodeInkboardJson('{"strokes": 4}')).toThrow();
-    expect(() => engine.decodeInkboardJson('[]')).toThrow();
+    expect(() => engine.decodeSuminkJson('{"strokes": 4}')).toThrow();
+    expect(() => engine.decodeSuminkJson('[]')).toThrow();
   });
 });
 
-describe('encodeInkboardJson', () => {
+describe('encodeSuminkJson', () => {
   it('rounds to 1/100, omits black and sorts ids', () => {
-    const file = JSON.parse(engine.encodeInkboardJson(sample()));
+    const file = JSON.parse(engine.encodeSuminkJson(sample()));
     expect(file.version).toBe(2);
     expect(file.strokes[0]).toEqual({ id: B, width: 2.6, points: [10.12, 20.46, 0.6, 30, 40, 0.61], color: '#1D4ED8' });
     expect(file.strokes[1].color).toBeUndefined();
@@ -68,7 +68,7 @@ describe('encodeInkboardJson', () => {
   });
 
   it('omits empty labels / groups but always writes images', () => {
-    const file = JSON.parse(engine.encodeInkboardJson({ strokes: [], images: [], labels: [], groups: [] }));
+    const file = JSON.parse(engine.encodeSuminkJson({ strokes: [], images: [], labels: [], groups: [] }));
     expect(file).toEqual({ version: 2, strokes: [], images: [] });
   });
 
@@ -86,27 +86,27 @@ describe('encodeInkboardJson', () => {
         { ids: ['99999999-9999-4999-8999-999999999999'], rect: [0, 0, 1, 1], tags: [], markdown: '' },
       ],
     };
-    const json = engine.encodeInkboardJson(board);
+    const json = engine.encodeSuminkJson(board);
     const file = JSON.parse(json);
     expect(file.autoCheck.checks).toHaveLength(1);
     expect(file.autoCheck.checks[0].strokes).toEqual([A, B]);
     expect(file.autoCheck.pages).toHaveLength(1);
     expect(file.autoCheck.pages[0].rect).toEqual([0, 0, 800, 1131.2]);
 
-    const again = engine.decodeInkboardJson(json);
+    const again = engine.decodeSuminkJson(json);
     expect(again.autoCheck).toEqual({
       enabled: true,
       nextTag: 7,
       checks: [file.autoCheck.checks[0]],
       pages: [file.autoCheck.pages[0]],
     });
-    expect(engine.encodeInkboardJson(again)).toBe(json);
+    expect(engine.encodeSuminkJson(again)).toBe(json);
   });
 
   it('drops an empty autoCheck state', () => {
     const board = sample();
     board.autoCheck = { enabled: false, nextTag: 1, checks: [], pages: [] };
-    expect(JSON.parse(engine.encodeInkboardJson(board)).autoCheck).toBeUndefined();
+    expect(JSON.parse(engine.encodeSuminkJson(board)).autoCheck).toBeUndefined();
   });
 });
 
@@ -116,10 +116,10 @@ describe('real handwriting samples', () => {
     const path = testDir + name;
     it.skipIf(!existsSync(path))(`${name} round-trips stably`, () => {
       const text = readFileSync(path, 'utf8');
-      const board = engine.decodeInkboardJson(text);
+      const board = engine.decodeSuminkJson(text);
       expect(board.strokes.length).toBeGreaterThan(0);
-      const once = engine.encodeInkboardJson(board);
-      const twice = engine.encodeInkboardJson(engine.decodeInkboardJson(once));
+      const once = engine.encodeSuminkJson(board);
+      const twice = engine.encodeSuminkJson(engine.decodeSuminkJson(once));
       expect(twice).toBe(once);
       const original = JSON.parse(text);
       expect(JSON.parse(once).strokes.length).toBe(original.strokes.length);

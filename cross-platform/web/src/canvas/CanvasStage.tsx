@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { InkEngineApi } from '../wasm/contract';
 import type { StrokePathCache } from '../wasm/path2d';
 import { boardIds } from '../model/board';
+import { isBoardFileName } from '../model/fileIO';
 import { Change, type AppStore } from '../model/store';
 import type { ImageCache } from './imageCache';
 import { isImageFile } from './imageImport';
@@ -139,7 +140,7 @@ export function CanvasStage({ store, engine, services, commands, ai = null }: Pr
         e.preventDefault();
         setDropActive(false);
         const files = Array.from(e.dataTransfer.files);
-        const board = files.find((f) => f.name.toLowerCase().endsWith('.inkboard'));
+        const board = files.find((f) => isBoardFileName(f.name));
         if (board) {
           commandsRef.current.openDroppedFile(board);
           return;

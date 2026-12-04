@@ -198,7 +198,7 @@ pub fn export_pdf(board: &Board, options: PdfLayoutOptions) -> Option<Vec<u8>> {
         .as_deref()
         .map(|s| format!(" /Title {}", pdf_string(s)))
         .unwrap_or_default();
-    let info = objects.add(format!("<< /Creator (Inkboard){title} >>"));
+    let info = objects.add(format!("<< /Creator (Sumink){title} >>"));
     let mut kids = vec![];
     let mut images = BTreeMap::new();
     let mut states = BTreeMap::new();

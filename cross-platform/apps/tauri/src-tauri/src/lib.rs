@@ -1,8 +1,8 @@
-//! Inkboard Tauri v2 shell: hosts the `web/` frontend and implements the IPC commands of
+//! Sumink Tauri v2 shell: hosts the `web/` frontend and implements the IPC commands of
 //! STAGE3_CONTRACT §4 (invoked from `web/src/platform/tauriAdapter.ts`).
 //!
-//! Desktop (macOS / Windows / Linux) links the Rust ACP client (`inkboard-acp`) and can run the
-//! Companion Bridge (`inkboard-bridge`) in-process; mobile (iPadOS / Android) only keeps the
+//! Desktop (macOS / Windows / Linux) links the Rust ACP client (`sumink-acp`) and can run the
+//! Companion Bridge (`sumink-bridge`) in-process; mobile (iPadOS / Android) only keeps the
 //! CORS-free OpenAI proxy and file commands, and answers the ACP/bridge commands with a clean
 //! "unsupported" result.
 
@@ -15,7 +15,7 @@ mod menu;
 mod pressure;
 
 #[cfg(desktop)]
-use inkboard_bridge::BridgeStatusDto;
+use sumink_bridge::BridgeStatusDto;
 use keychain::SecretStore;
 use serde::Serialize;
 use std::{
@@ -28,7 +28,7 @@ use std::{
 use tauri::{Emitter, Manager, Runtime};
 
 pub const MAIN_WINDOW: &str = "main";
-pub const OPEN_FILE_EVENT: &str = "inkboard://open-file";
+pub const OPEN_FILE_EVENT: &str = "sumink://open-file";
 
 /// Shown when a mobile shell is asked for a desktop-only service.
 pub const ACP_UNSUPPORTED: &str =
@@ -78,12 +78,12 @@ pub struct AppState {
     /// OpenAI-compatible proxy client (rustls; same redirect policy as the Bridge's proxy).
     pub http_client: reqwest::Client,
     #[cfg(desktop)]
-    pub acp_pool: Arc<inkboard_acp::AcpPool>,
+    pub acp_pool: Arc<sumink_acp::AcpPool>,
     /// The in-process Companion Bridge, when started from Settings.
     #[cfg(desktop)]
-    pub bridge: tokio::sync::Mutex<Option<inkboard_bridge::BridgeHandle>>,
+    pub bridge: tokio::sync::Mutex<Option<sumink_bridge::BridgeHandle>>,
     pub keychain: Arc<dyn SecretStore>,
-    /// `.inkboard` files opened before the frontend drained the queue (CLI args, Finder launch).
+    /// `.sumink` / legacy `.inkboard` files opened before the frontend drained the queue (CLI args, Finder launch).
     pub pending_open_files: Mutex<Vec<String>>,
     /// Set by the first `take_pending_open_files`: from then on opens go out as events.
     frontend_ready: AtomicBool,
@@ -97,7 +97,7 @@ impl AppState {
                 .build()
                 .expect("TLS backend initializes"),
             #[cfg(desktop)]
-            acp_pool: Arc::new(inkboard_acp::AcpPool::new()),
+            acp_pool: Arc::new(sumink_acp::AcpPool::new()),
             #[cfg(desktop)]
             bridge: tokio::sync::Mutex::new(None),
             keychain,
@@ -107,7 +107,7 @@ impl AppState {
     }
 
     /// Queues `paths` until the frontend has drained the queue once; afterwards returns them so
-    /// the caller emits `inkboard://open-file`. Each path is delivered exactly once either way
+    /// the caller emits `sumink://open-file`. Each path is delivered exactly once either way
     /// (the frontend subscribes to the event and then drains the queue).
     pub fn receive_open_files(&self, paths: Vec<String>) -> Vec<String> {
         let mut pending = self.pending_open_files.lock().unwrap();
@@ -141,13 +141,13 @@ impl AppState {
     #[cfg(desktop)]
     pub async fn bridge_start(
         &self,
-        request: inkboard_bridge::BridgeStartRequest,
+        request: sumink_bridge::BridgeStartRequest,
     ) -> Result<BridgeStatusDto, String> {
         let mut slot = self.bridge.lock().await;
         if let Some(old) = slot.take() {
             old.shutdown().await;
         }
-        let handle = inkboard_bridge::BridgeServer::start(self.acp_pool.clone(), request)
+        let handle = sumink_bridge::BridgeServer::start(self.acp_pool.clone(), request)
             .await
             .map_err(|e| format!("无法启动桥接服务：{e}"))?;
         let status = handle.status();
@@ -176,7 +176,8 @@ impl AppState {
     }
 }
 
-/// `.inkboard` paths among command-line arguments (Windows / Linux file associations, `inkboard-desktop a.inkboard`).
+/// `.sumink` (and legacy `.inkboard`) paths among command-line arguments (Windows / Linux file
+/// associations, `sumink-desktop a.sumink`).
 pub fn board_paths_from_args<I, S>(args: I, cwd: &Path) -> Vec<String>
 where
     I: IntoIterator<Item = S>,
@@ -262,7 +263,7 @@ pub fn run() {
 
     let app = builder
         .build(tauri::generate_context!())
-        .expect("failed to build the Inkboard app");
+        .expect("failed to build the Sumink app");
     app.run(|app, event| match event {
         #[cfg(any(target_os = "macos", target_os = "ios"))]
         tauri::RunEvent::Opened { urls } => {

@@ -130,7 +130,7 @@ describe('AiController', () => {
       openAiRequest: async () => ({ status: 200, contentType: 'application/json', body: JSON.stringify({ choices: [{ message: { content: '# 笔记' } }] }) }),
       saveSiblingMarkdown: async (boardPath, content) => {
         saved.push({ boardPath, content });
-        return { path: boardPath.replace(/\.inkboard$/, '.md'), name: 'notes.md' };
+        return { path: boardPath.replace(/\.sumink$/, '.md'), name: 'notes.md' };
       },
       getSecret: async () => null,
       setSecret: async () => undefined,
@@ -141,10 +141,10 @@ describe('AiController', () => {
       throw new Error('fetch must not be used on the desktop');
     }, { adapter, info });
     t.store.addStroke(t.point(10, 10), 2.6, { red: 0, green: 0, blue: 0, alpha: 255 });
-    t.store.markFileSaved('notes', null, '/Users/me/notes.inkboard');
+    t.store.markFileSaved('notes', null, '/Users/me/notes.sumink');
     const result = await t.ai.convertDocument();
     expect(result?.markdown).toBe('# 笔记\n');
-    expect(saved).toEqual([{ boardPath: '/Users/me/notes.inkboard', content: '# 笔记\n' }]);
+    expect(saved).toEqual([{ boardPath: '/Users/me/notes.sumink', content: '# 笔记\n' }]);
     expect(t.ai.snapshot().documentResult?.savedTo).toBe('/Users/me/notes.md');
     expect(t.store.snapshot().toasts.some((toast) => toast.message.includes('notes.md'))).toBe(true);
     // Desktop lists the built-in ACP presets; routing a module to one prunes the other agents.
@@ -182,7 +182,7 @@ describe('AiController', () => {
     const presets: AcpPresetDto[] = [{ id: 'acp.claude-code', name: 'Claude Code (ACP)', command: 'claude-agent-acp', arguments: '', available: true, isNpx: false }];
     const t = setup(async (url, init) => {
       const path = new URL(url).pathname;
-      if (path === '/health') return Response.json({ ok: true, name: 'Inkboard Bridge', version: '0.1.0', requiresAuth: true });
+      if (path === '/health') return Response.json({ ok: true, name: 'Sumink Bridge', version: '0.1.0', requiresAuth: true });
       if (path === '/v1/presets') {
         const auth = (init?.headers as Record<string, string>).Authorization;
         return auth === 'Bearer good' ? Response.json({ presets }) : Response.json({ error: 'unauthorized' }, { status: 401 });

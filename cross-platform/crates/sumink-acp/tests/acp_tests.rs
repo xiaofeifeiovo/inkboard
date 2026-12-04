@@ -1,4 +1,4 @@
-use inkboard_acp::*;
+use sumink_acp::*;
 use std::time::Duration;
 fn target(env: &[(&str, &str)]) -> AcpTargetRequest {
     let script = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/mock_agent.py");
@@ -223,7 +223,7 @@ fn command_discovery_and_arguments() {
         ["a", "two words", "xy z", ""]
     );
     assert!(config::locate(&python()).unwrap().is_absolute());
-    assert!(config::locate("inkboard-nonexistent-test-command").is_none());
+    assert!(config::locate("sumink-nonexistent-test-command").is_none());
     assert_eq!(
         config::default_presets()
             .iter()

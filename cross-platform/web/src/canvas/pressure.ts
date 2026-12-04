@@ -2,7 +2,7 @@
  * Unified pressure resolution across Web / PWA and the macOS Tauri native bridge.
  *
  * Pressure sources (highest priority first):
- *  1. Native macOS `NSEvent` bridge (`window.__INKBOARD_NATIVE_PRESSURE__`, pushed by Tauri's
+ *  1. Native macOS `NSEvent` bridge (`window.__SUMINK_NATIVE_PRESSURE__`, pushed by Tauri's
  *     AppKit local event monitor): recovers real `tabletPoint` (Wacom / Huion / XP-Pen / Sidecar
  *     Apple Pencil) and `NSEventTypePressure` (Force Touch trackpad) readings that `WKWebView`
  *     otherwise flattens to `pointerType: 'mouse'` or constant `0.5` / `0`.
@@ -41,7 +41,7 @@ export interface NativePressureState {
 
 declare global {
   interface Window {
-    __INKBOARD_NATIVE_PRESSURE__?: NativePressureState;
+    __SUMINK_NATIVE_PRESSURE__?: NativePressureState;
   }
 }
 
@@ -52,7 +52,7 @@ export interface WebKitForceMouseEvent extends MouseEvent {
 /** Reads the latest native pressure state pushed by the macOS Tauri shell, if any. */
 export function readNativePressure(): NativePressureState | null {
   if (typeof window === 'undefined') return null;
-  const state = window.__INKBOARD_NATIVE_PRESSURE__;
+  const state = window.__SUMINK_NATIVE_PRESSURE__;
   if (!state || typeof state !== 'object') return null;
   return state;
 }

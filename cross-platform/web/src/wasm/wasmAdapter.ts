@@ -1,6 +1,6 @@
 /**
- * Facade that turns the raw `wasm-bindgen` exports of `crates/inkboard-wasm` into the frozen
- * `InkEngineApi` contract. All computation happens in Rust (`inkboard-core`); this file only packs
+ * Facade that turns the raw `wasm-bindgen` exports of `crates/sumink-wasm` into the frozen
+ * `InkEngineApi` contract. All computation happens in Rust (`sumink-core`); this file only packs
  * inputs and rebuilds contract-shaped outputs. That includes every Stage 2 method (vector PDF,
  * LaTeX → MathML, AI reply parsing, 自动检查 helpers, frozen prompts): nothing here depends on the
  * TypeScript dev bridge, so it is only ever downloaded when the WASM core cannot be loaded.
@@ -39,7 +39,7 @@ import type {
   StrokeRecord,
 } from './contract';
 
-// MARK: - Raw bindings (mirrors `src/wasm/pkg/inkboard_wasm.d.ts`)
+// MARK: - Raw bindings (mirrors `src/wasm/pkg/sumink_wasm.d.ts`)
 
 type NumberArray = Float64Array | number[];
 type WordArray = Uint32Array | number[];
@@ -59,7 +59,7 @@ export interface WasmSmootherHandle {
 }
 
 /** The subset of the wasm-pack module the facade uses (structurally checked in the WASM tests). */
-export interface InkboardWasmBindings {
+export interface SuminkWasmBindings {
   BoardHandle: new (
     strokeIds: string[],
     widths: NumberArray,
@@ -98,8 +98,8 @@ export interface InkboardWasmBindings {
   minimumSpaceDelta(board: WasmBoardHandle, lineY: number, movingIds: string[]): number;
   analyzeLayout(board: WasmBoardHandle, options: unknown): unknown;
   assemblePages(blocks: unknown, options: unknown): unknown;
-  decodeInkboardJson(json: string): unknown;
-  encodeInkboardJson(board: WasmBoardHandle, autoCheck: unknown): string;
+  decodeSuminkJson(json: string): unknown;
+  encodeSuminkJson(board: WasmBoardHandle, autoCheck: unknown): string;
 
 
   // Stage 2: vector PDF, LaTeX → MathML, AI parsing, auto-check helpers, prompts.
@@ -143,14 +143,14 @@ export const STAGE2_BINDINGS = [
   'autoCheckParseChecks',
   'autoCheckParsePageCheck',
   'aiPrompts',
-] as const satisfies readonly (keyof InkboardWasmBindings)[];
+] as const satisfies readonly (keyof SuminkWasmBindings)[];
 
 /** Names of required exports the loaded package lacks (an outdated `pkg/` → rebuild it). */
-export function missingBindings(wasm: InkboardWasmBindings): string[] {
+export function missingBindings(wasm: SuminkWasmBindings): string[] {
   return STAGE2_BINDINGS.filter((name) => typeof wasm[name] !== 'function');
 }
 
-/** Wire shapes produced by `inkboard-wasm` (see `EraseReply` / `TranslateReply` in lib.rs). */
+/** Wire shapes produced by `sumink-wasm` (see `EraseReply` / `TranslateReply` in lib.rs). */
 interface EraseReply {
   dirty: Rect;
   order: number[];
@@ -275,7 +275,7 @@ const DEFAULT_THRESHOLD = 0.5;
 
 // MARK: - Engine
 
-export function createWasmEngine(wasm: InkboardWasmBindings): InkEngineApi {
+export function createWasmEngine(wasm: SuminkWasmBindings): InkEngineApi {
   const missing = missingBindings(wasm);
   if (missing.length) {
     throw new Error(`wasm package is outdated (missing ${missing.join(', ')}); run \`npm run build:wasm\``);
@@ -392,9 +392,9 @@ export function createWasmEngine(wasm: InkboardWasmBindings): InkEngineApi {
 
     assemblePages: (blocks: InkBlock[], options?: PageOptions) => wasm.assemblePages(blocks, definedKeys(options)) as InkPage[],
 
-    decodeInkboardJson: (jsonText) => wasm.decodeInkboardJson(jsonText) as BoardState,
+    decodeSuminkJson: (jsonText) => wasm.decodeSuminkJson(jsonText) as BoardState,
 
-    encodeInkboardJson: (board: BoardState) => withBoard(board, (h) => wasm.encodeInkboardJson(h, board.autoCheck), true),
+    encodeSuminkJson: (board: BoardState) => withBoard(board, (h) => wasm.encodeSuminkJson(h, board.autoCheck), true),
 
     // MARK: Stage 2 (all in Rust)
 

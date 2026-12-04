@@ -245,10 +245,10 @@ export function defineEngineContractSuite(label: string, getEngine: () => InkEng
     });
   });
 
-  describe(`${label}: .inkboard JSON`, () => {
+  describe(`${label}: .sumink JSON`, () => {
     const IMG = '44444444-4444-4444-8444-444444444444';
     const sample = (): BoardState =>
-      getEngine().decodeInkboardJson(
+      getEngine().decodeSuminkJson(
         JSON.stringify({
           version: 2,
           strokes: [
@@ -274,12 +274,12 @@ export function defineEngineContractSuite(label: string, getEngine: () => InkEng
     });
 
     it('rejects non-board JSON', () => {
-      expect(() => getEngine().decodeInkboardJson('{"strokes": 4}')).toThrow();
-      expect(() => getEngine().decodeInkboardJson('[]')).toThrow();
+      expect(() => getEngine().decodeSuminkJson('{"strokes": 4}')).toThrow();
+      expect(() => getEngine().decodeSuminkJson('[]')).toThrow();
     });
 
     it('encodes: rounds to 1/100, omits black, sorts ids, restores image bytes', () => {
-      const file = JSON.parse(getEngine().encodeInkboardJson(sample()));
+      const file = JSON.parse(getEngine().encodeSuminkJson(sample()));
       expect(file.version).toBe(2);
       expect(file.strokes[0]).toEqual({ id: B, width: 2.6, points: [10.12, 20.46, 0.6, 30, 40, 0.61], color: '#1D4ED8' });
       expect(file.strokes[1].color).toBeUndefined();
@@ -287,7 +287,7 @@ export function defineEngineContractSuite(label: string, getEngine: () => InkEng
       expect(file.labels).toEqual([{ strokes: [A, B], kind: 'formula' }]);
       expect(file.groups).toEqual([{ strokes: [A], kind: 'diagram' }]);
       expect(file.autoCheck).toBeUndefined();
-      expect(JSON.parse(getEngine().encodeInkboardJson({ strokes: [], images: [], labels: [], groups: [] }))).toEqual({
+      expect(JSON.parse(getEngine().encodeSuminkJson({ strokes: [], images: [], labels: [], groups: [] }))).toEqual({
         version: 2,
         strokes: [],
         images: [],
@@ -309,19 +309,19 @@ export function defineEngineContractSuite(label: string, getEngine: () => InkEng
           { ids: ['99999999-9999-4999-8999-999999999999'], rect: [0, 0, 1, 1], tags: [], markdown: '' },
         ],
       };
-      const json = e.encodeInkboardJson(brd);
+      const json = e.encodeSuminkJson(brd);
       const file = JSON.parse(json);
       expect(file.autoCheck.checks).toHaveLength(1);
       expect(file.autoCheck.checks[0].strokes).toEqual([A, B]);
       expect(file.autoCheck.pages).toHaveLength(1);
       expect(file.autoCheck.pages[0].rect).toEqual([0, 0, 800, 1131.2]);
 
-      const again = e.decodeInkboardJson(json);
+      const again = e.decodeSuminkJson(json);
       expect(again.autoCheck).toEqual({ enabled: true, nextTag: 7, checks: [file.autoCheck.checks[0]], pages: [file.autoCheck.pages[0]] });
-      expect(e.encodeInkboardJson(again)).toBe(json);
+      expect(e.encodeSuminkJson(again)).toBe(json);
 
       brd.autoCheck = { enabled: false, nextTag: 1, checks: [], pages: [] };
-      expect(JSON.parse(e.encodeInkboardJson(brd)).autoCheck).toBeUndefined();
+      expect(JSON.parse(e.encodeSuminkJson(brd)).autoCheck).toBeUndefined();
     });
   });
 }

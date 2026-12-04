@@ -1,4 +1,4 @@
-use inkboard_core::*;
+use sumink_core::*;
 use serde::{de::DeserializeOwned, Serialize};
 use serde_json::{json, Value};
 use std::{fs, io::Read, path::Path, sync::LazyLock};
@@ -411,7 +411,7 @@ fn pdf_images_and_metadata() {
     };
     let bytes = export_pdf(&b, opt).unwrap();
     let p = ParsedPdf::new(&bytes);
-    assert!(ParsedPdf::header(p.objects[2]).contains("/Creator (Inkboard) /Title <FEFF4E2D6587>"));
+    assert!(ParsedPdf::header(p.objects[2]).contains("/Creator (Sumink) /Title <FEFF4E2D6587>"));
     let imgs: Vec<_> = p
         .objects
         .iter()

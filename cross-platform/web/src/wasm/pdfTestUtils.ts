@@ -1,5 +1,5 @@
 /**
- * Test-only PDF 1.4 reader (mirrors `ParsedPdf` in `crates/inkboard-core/tests/stage2_golden_tests.rs`):
+ * Test-only PDF 1.4 reader (mirrors `ParsedPdf` in `crates/sumink-core/tests/stage2_golden_tests.rs`):
  * objects are located through the xref table, streams by `/Length` (compressed bytes may contain
  * object delimiters), and `/FlateDecode` streams are inflated with Node's zlib.
  */

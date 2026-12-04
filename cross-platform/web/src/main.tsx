@@ -66,6 +66,6 @@ createRoot(document.getElementById('root')!).render(
 // The service worker is for the installable PWA; inside Tauri the app is already local.
 if ('serviceWorker' in navigator && import.meta.env.PROD && !('__TAURI_INTERNALS__' in window)) {
   window.addEventListener('load', () => {
-    navigator.serviceWorker.register('./sw.js').catch((error) => console.warn('[inkboard] service worker', error));
+    navigator.serviceWorker.register('./sw.js').catch((error) => console.warn('[sumink] service worker', error));
   });
 }

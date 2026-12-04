@@ -29,9 +29,10 @@ import { defineEngineContractSuite } from './contractSuite';
 import { loadWasmEngineFromBytes } from './engine';
 import { createFallbackEngine } from './fallbackEngine';
 import { decodedStream, objectHeader, objectStream, operators, parsePdf } from './pdfTestUtils';
-import { createWasmEngine, missingBindings, STAGE2_BINDINGS, type InkboardWasmBindings } from './wasmAdapter';
+import { createWasmEngine, missingBindings, STAGE2_BINDINGS, type SuminkWasmBindings } from './wasmAdapter';
 
-const WASM_PATH = fileURLToPath(new URL('./pkg/inkboard_wasm_bg.wasm', import.meta.url));
+const WASM_PATH = fileURLToPath(new URL('./pkg/sumink_wasm_bg.wasm', import.meta.url));
+const PKG_JS_URL = new URL('./pkg/sumink_wasm.js', import.meta.url).href;
 const GOLDEN_PATH = fileURLToPath(new URL('../../../golden/fixtures/real-samples-golden.json', import.meta.url));
 const STAGE2_GOLDEN_PATH = fileURLToPath(new URL('../../../golden/fixtures/stage2-vectors-golden.json', import.meta.url));
 const ADAPTER_PATH = fileURLToPath(new URL('./wasmAdapter.ts', import.meta.url));
@@ -65,14 +66,14 @@ describe('compiled binary', () => {
   });
 
   it('exports every Stage 2 binding, and the facade never touches the TS bridge', async () => {
-    const pkg = (await import('./pkg/inkboard_wasm.js')) as unknown as InkboardWasmBindings;
+    const pkg = (await import(/* @vite-ignore */ PKG_JS_URL)) as unknown as SuminkWasmBindings;
     expect(missingBindings(pkg)).toEqual([]);
     expect(STAGE2_BINDINGS.length).toBe(18);
     // The dev bridge must stay a lazy chunk: the facade may not import anything from it.
     expect(readFileSync(ADAPTER_PATH, 'utf8')).not.toMatch(/from '\.\/fallback/);
     // An outdated package (one missing a Stage 2 export) is rejected instead of half-working.
     const { exportPdf: _omitted, ...outdated } = pkg;
-    expect(() => createWasmEngine(outdated as InkboardWasmBindings)).toThrow(/outdated.*exportPdf/);
+    expect(() => createWasmEngine(outdated as SuminkWasmBindings)).toThrow(/outdated.*exportPdf/);
   });
 
   it('serves every Stage 2 method from Rust', () => {
@@ -103,7 +104,7 @@ defineEngineContractSuite('ts bridge', () => fallback);
 
 // MARK: - Golden parity
 
-/** Mirrors `crates/inkboard-core/tests/golden_tests.rs::compare` (same tolerances). */
+/** Mirrors `crates/sumink-core/tests/golden_tests.rs::compare` (same tolerances). */
 function compare(path: string, actual: unknown, expected: unknown): void {
   if (typeof expected === 'number') {
     expect(typeof actual, `${path} type`).toBe('number');
@@ -144,7 +145,7 @@ describe('real samples through the WASM binary match the Swift golden', () => {
     it(name, () => {
       const g = golden.find((s) => s.file === name)!;
       const e = wasmEngine();
-      const board = e.decodeInkboardJson(readFileSync(SAMPLES_DIR + name, 'utf8'));
+      const board = e.decodeSuminkJson(readFileSync(SAMPLES_DIR + name, 'utf8'));
       expect([board.strokes.length, board.images.length, board.labels.length, board.groups.length]).toEqual(g.counts);
 
       const ac = board.autoCheck;
@@ -164,8 +165,8 @@ describe('real samples through the WASM binary match the Swift golden', () => {
       compare(`${name}/pages`, pages, g.pages);
 
       // Lossless persistence through the binary: encode → decode → encode is stable.
-      const once = e.encodeInkboardJson(board);
-      expect(e.encodeInkboardJson(e.decodeInkboardJson(once))).toBe(once);
+      const once = e.encodeSuminkJson(board);
+      expect(e.encodeSuminkJson(e.decodeSuminkJson(once))).toBe(once);
     });
   }
 });
@@ -265,7 +266,7 @@ describe('Stage 2 vectors through the WASM binary match the Swift golden', () =>
       const e = wasmEngine();
       const v = g.samples.find((s) => s.file === name);
       expect(v, `${name} in stage2 golden`).toBeDefined();
-      const board = e.decodeInkboardJson(readFileSync(SAMPLES_DIR + name, 'utf8'));
+      const board = e.decodeSuminkJson(readFileSync(SAMPLES_DIR + name, 'utf8'));
       const blocks = e.analyzeLayout({ ...board, images: board.images.map((im) => ({ ...im, dataBase64: '' })) }).blocks;
       compare(`${name}/checkUnits`, e.autoCheckUnits(blocks), v!.checkUnits);
       compare(`${name}/labelingUnits`, e.labelingUnits(blocks), v!.labelingUnits);
@@ -356,7 +357,7 @@ describe('vector PDF export through the WASM binary', () => {
     it(`real sample: ${name}`, () => {
       const e = wasmEngine();
       const g = golden.find((s) => s.file === name)!;
-      const board = e.decodeInkboardJson(readFileSync(SAMPLES_DIR + name, 'utf8'));
+      const board = e.decodeSuminkJson(readFileSync(SAMPLES_DIR + name, 'utf8'));
       const pdf = e.exportPdf(board);
       expect(pdf).toBeInstanceOf(Uint8Array);
       const parsed = parsePdf(pdf!); // validates %PDF-1.4, every xref offset and the trailer
@@ -421,7 +422,7 @@ describe('vector PDF export through the WASM binary', () => {
     };
     const pdf = parsePdf(e.exportPdf(board, { title: '中文', pageHeight: undefined })!);
     expect(pdf.pageCount).toBe(1);
-    expect(pdf.text).toContain('/Creator (Inkboard) /Title <FEFF4E2D6587>');
+    expect(pdf.text).toContain('/Creator (Sumink) /Title <FEFF4E2D6587>');
     expect(pdf.text).toContain('/MediaBox [0 0 595.28 841.89]');
 
     const imgs = pdf.objects.filter((o) => objectHeader(o).includes('/Subtype /Image'));

@@ -4,7 +4,7 @@
  *
  * Resolution order:
  *  1. The compiled Rust package `src/wasm/pkg/` (`npm run build:wasm`: wasm-pack `--target web`
- *     output of `crates/inkboard-wasm`), wrapped by `wasmAdapter.ts`.
+ *     output of `crates/sumink-wasm`), wrapped by `wasmAdapter.ts`.
  *  2. Emergency only: the TypeScript dev bridge (`fallbackEngine.ts`), used when the package is
  *     missing (not built yet) or cannot be instantiated in this environment. The status bar then
  *     shows the dev-engine badge instead of 「Rust/WASM 核心就绪」.
@@ -12,7 +12,7 @@
  * `import.meta.glob` resolves at build time, so the app builds whether or not `pkg/` exists.
  */
 import type { InkEngineApi } from './contract';
-import { createWasmEngine, type InkboardWasmBindings } from './wasmAdapter';
+import { createWasmEngine, type SuminkWasmBindings } from './wasmAdapter';
 
 export type EngineKind = 'wasm' | 'fallback';
 
@@ -24,15 +24,15 @@ export interface LoadedEngine {
 }
 
 /** The wasm-pack (`--target web`) module: raw bindings plus its two initialisers. */
-export interface WasmPackModule extends InkboardWasmBindings {
-  /** Async init; without arguments fetches `inkboard_wasm_bg.wasm` next to the module. */
+export interface WasmPackModule extends SuminkWasmBindings {
+  /** Async init; without arguments fetches `sumink_wasm_bg.wasm` next to the module. */
   default: (input?: { module_or_path: unknown }) => Promise<unknown>;
   /** Synchronous init from already-loaded bytes or a compiled `WebAssembly.Module`. */
   initSync: (input: { module: BufferSource | WebAssembly.Module }) => unknown;
 }
 
-const PKG_ENTRY = './pkg/inkboard_wasm.js';
-const wasmPackages = import.meta.glob<WasmPackModule>('./pkg/inkboard_wasm.js');
+const PKG_ENTRY = './pkg/sumink_wasm.js';
+const wasmPackages = import.meta.glob<WasmPackModule>('./pkg/sumink_wasm.js');
 
 async function importWasmPackage(): Promise<WasmPackModule> {
   const loader = wasmPackages[PKG_ENTRY];
@@ -53,7 +53,7 @@ async function loadWasm(): Promise<LoadedEngine | string> {
 
 /**
  * Instantiates the compiled package from raw `.wasm` bytes (no fetch), e.g. in Node / Vitest:
- * `loadWasmEngineFromBytes(readFileSync('src/wasm/pkg/inkboard_wasm_bg.wasm'))`.
+ * `loadWasmEngineFromBytes(readFileSync('src/wasm/pkg/sumink_wasm_bg.wasm'))`.
  */
 export async function loadWasmEngineFromBytes(bytes: BufferSource): Promise<InkEngineApi> {
   const mod = await importWasmPackage();
@@ -69,7 +69,7 @@ export function loadInkEngineWithInfo(): Promise<LoadedEngine> {
     pending = (async () => {
       const wasm = await loadWasm();
       if (typeof wasm !== 'string') return wasm;
-      console.warn(`[inkboard] Rust/WASM core unavailable, using the TypeScript dev engine: ${wasm}`);
+      console.warn(`[sumink] Rust/WASM core unavailable, using the TypeScript dev engine: ${wasm}`);
       // Lazy chunk: the dev bridge is only downloaded when the WASM core cannot be used.
       const { createFallbackEngine } = await import('./fallbackEngine');
       return { engine: createFallbackEngine(), kind: 'fallback', fallbackReason: wasm };

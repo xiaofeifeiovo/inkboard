@@ -24,14 +24,14 @@ export interface Preferences {
 export type KeyValueStorage = Pick<Storage, 'getItem' | 'setItem'>;
 
 export const PREF_KEYS = {
-  penWidth: 'inkboard.tools.penWidth',
-  penColor: 'inkboard.tools.penColor',
-  eraserRadius: 'inkboard.tools.eraserRadius',
-  selectionMode: 'inkboard.tools.selectionMode',
-  showDotGrid: 'inkboard.canvas.showsDotGrid',
-  showBlocks: 'inkboard.canvas.showsBlocks',
-  useAiGroups: 'inkboard.layout.useAiGroups',
-  palmRejection: 'inkboard.input.palmRejection',
+  penWidth: 'sumink.tools.penWidth',
+  penColor: 'sumink.tools.penColor',
+  eraserRadius: 'sumink.tools.eraserRadius',
+  selectionMode: 'sumink.tools.selectionMode',
+  showDotGrid: 'sumink.canvas.showsDotGrid',
+  showBlocks: 'sumink.canvas.showsBlocks',
+  useAiGroups: 'sumink.layout.useAiGroups',
+  palmRejection: 'sumink.input.palmRejection',
 } as const satisfies Record<keyof Preferences, string>;
 
 /** Coarse primary pointer (tablet / phone): palm rejection starts on. */

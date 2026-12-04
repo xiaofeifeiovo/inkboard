@@ -1,5 +1,5 @@
 /**
- * Whole-snapshot undo/redo (like macOS Inkboard swapping `Board` values). Snapshots are immutable
+ * Whole-snapshot undo/redo (like macOS Sumink swapping `Board` values). Snapshots are immutable
  * and share unchanged strokes / image payloads structurally, so 100 steps stay cheap.
  */
 export interface HistoryEntry<T> {

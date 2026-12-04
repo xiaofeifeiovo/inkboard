@@ -178,7 +178,7 @@ export class AiController {
     if (info.supportsAcp) {
       this.platform.acpPresets().then(
         (presets) => this.settings.mergePresets(presets),
-        (error) => console.warn('[inkboard] acp_presets failed', error),
+        (error) => console.warn('[sumink] acp_presets failed', error),
       );
     }
   }
@@ -256,7 +256,7 @@ export class AiController {
     try {
       this.bridgeServer = await this.platform.bridgeStatus();
     } catch (error) {
-      console.warn('[inkboard] bridge_status failed', error);
+      console.warn('[sumink] bridge_status failed', error);
     }
     this.changed();
     return this.bridgeServer;

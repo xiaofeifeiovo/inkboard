@@ -9,6 +9,7 @@
  * Mobile shells have no native dialogs or keychain in the contract, so those calls fall back to the
  * web adapter (Web Share sheet, `localStorage`).
  */
+import { normalizeSuminkFileName } from '../model/fileIO';
 import type { PdfExportOptions } from '../wasm/contract';
 import {
   MENU_ACTION_EVENT,
@@ -83,7 +84,7 @@ export function internalsIpc(): TauriIpc {
 
 // MARK: - Adapter
 
-const INKBOARD_FILTER = { filterName: 'Inkboard', extensions: ['inkboard'] };
+const SUMINK_FILTER = { filterName: 'Sumink', extensions: ['sumink'] };
 
 function isMenuAction(value: unknown): value is MenuAction {
   return typeof value === 'string' && (MENU_ACTIONS as readonly string[]).includes(value);
@@ -163,11 +164,11 @@ export function createTauriAdapter(options: TauriAdapterOptions): PlatformAdapte
     },
     async saveBoardFile(opts: SaveBoardOptions) {
       if (!(await nativeFiles())) return web.saveBoardFile(opts);
-      const suggestedName = opts.suggestedName.toLowerCase().endsWith('.inkboard') ? opts.suggestedName : `${opts.suggestedName}.inkboard`;
+      const suggestedName = normalizeSuminkFileName(opts.suggestedName);
       return ipc.invoke<SavedFile | null>('file_save_text', {
         path: opts.saveAs ? null : opts.path ?? null,
         suggestedName,
-        ...INKBOARD_FILTER,
+        ...SUMINK_FILTER,
         content: opts.content,
       });
     },
@@ -202,7 +203,7 @@ export function createTauriAdapter(options: TauriAdapterOptions): PlatformAdapte
       const add = (pending: Promise<() => void>) =>
         pending.then(
           (off) => (disposed ? off() : unlisteners.push(off)),
-          (error) => console.warn('[inkboard] tauri listen failed', error),
+          (error) => console.warn('[sumink] tauri listen failed', error),
         );
       if (handlers.openFile) {
         const onOpen = handlers.openFile;

@@ -1,6 +1,6 @@
 /**
- * Frozen TypeScript contract between `inkboard-wasm` (Rust -> WASM) and `cross-platform/web`.
- * Coordinate system everywhere: canvas units, y-axis pointing downward (identical to Swift InkboardCore).
+ * Frozen TypeScript contract between `sumink-wasm` (Rust -> WASM) and `cross-platform/web`.
+ * Coordinate system everywhere: canvas units, y-axis pointing downward (identical to Swift SuminkCore).
  * Includes Stage 1 core geometry/layout/ops/store AND Stage 2 AI core/MathML/vector PDF APIs.
  */
 
@@ -41,7 +41,7 @@ export interface StrokeRecord {
 export interface BoardImageRecord {
   id: string; // Uppercase UUID string
   frame: Rect;
-  /** Base64-encoded PNG or JPEG bytes (exact `.inkboard` v2 payload). */
+  /** Base64-encoded PNG or JPEG bytes (exact `.sumink` v2 payload). */
   dataBase64: string;
 }
 
@@ -93,7 +93,7 @@ export interface BoardState {
   images: BoardImageRecord[];
   labels: BlockLabelRecord[];
   groups: BlockGroupRecord[];
-  /** Out-of-band auto-check state (never undone by undo stack, preserved in `.inkboard` v2). */
+  /** Out-of-band auto-check state (never undone by undo stack, preserved in `.sumink` v2). */
   autoCheck?: AutoCheckStateRecord;
 }
 
@@ -265,9 +265,9 @@ export interface InkEngineApi {
   analyzeLayout(board: BoardState, options?: LayoutOptions): LayoutResult;
   assemblePages(blocks: InkBlock[], options?: PageOptions): InkPage[];
 
-  /** .inkboard v1/v2 JSON persistence (BoardStore). */
-  decodeInkboardJson(jsonText: string): BoardState;
-  encodeInkboardJson(board: BoardState): string;
+  /** .sumink / legacy .inkboard v1/v2 JSON persistence (BoardStore). */
+  decodeSuminkJson(jsonText: string): BoardState;
+  encodeSuminkJson(board: BoardState): string;
 
   // MARK: - Stage 2: Vector PDF, LaTeX->MathML, AI Parsing & AutoCheck Core
 

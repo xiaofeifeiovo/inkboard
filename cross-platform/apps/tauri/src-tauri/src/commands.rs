@@ -6,14 +6,14 @@ use crate::{
     files::{self, NativeFile, PdfExportOptions, SavedFile},
     AppState, PlatformInfoDto,
 };
-use inkboard_bridge::{
+use sumink_bridge::{
     BridgeStartRequest, BridgeStatusDto, OpenAiProxyRequest, OpenAiProxyResponse,
 };
 use std::path::PathBuf;
 use tauri::{AppHandle, Runtime, State};
 
 #[cfg(desktop)]
-use inkboard_acp::{
+use sumink_acp::{
     AcpConversationOpenRequest, AcpConversationSendRequest, AcpError, AcpModelCatalog,
     AcpPresetDto, AcpSendRequest, AcpTargetRequest,
 };
@@ -87,7 +87,7 @@ pub async fn openai_http_request(
     state: State<'_, AppState>,
     request: OpenAiProxyRequest,
 ) -> CmdResult<OpenAiProxyResponse> {
-    inkboard_bridge::forward_openai_request(&state.http_client, request).await
+    sumink_bridge::forward_openai_request(&state.http_client, request).await
 }
 
 // MARK: - ACP

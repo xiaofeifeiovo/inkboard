@@ -1,8 +1,8 @@
 {
-  "name": "inkboard-tauri",
+  "name": "sumink-tauri",
   "private": true,
   "version": "0.1.0",
-  "description": "Inkboard Tauri v2 shell (macOS / Windows / Linux desktop, iPadOS / Android ready). The frontend is ../../web.",
+  "description": "Sumink Tauri v2 shell (macOS / Windows / Linux desktop, iPadOS / Android ready). The frontend is ../../web.",
   "scripts": {
     "tauri": "tauri",
     "dev": "tauri dev",

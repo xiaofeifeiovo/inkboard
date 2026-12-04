@@ -1,7 +1,7 @@
 /**
  * Wave-1 dev bridge: TypeScript port of Swift `LatexMathML` (prose + delimited LaTeX → safe HTML
  * with native MathML). Neither the prose nor the LaTeX can inject HTML: every text node is escaped.
- * Wave 2 replaces it with `inkboard-core::latex_mathml` through WASM.
+ * Wave 2 replaces it with `sumink-core::latex_mathml` through WASM.
  */
 
 const isWhitespace = (c: string | undefined): boolean => c !== undefined && /\s/u.test(c);

@@ -1,18 +1,18 @@
-# Inkboard Stage 2 Contract: Cross-Platform AI Pipeline & Vector PDF Export
+# Sumink Stage 2 Contract: Cross-Platform AI Pipeline & Vector PDF Export
 
 ## 1. Coexistence & Ownership (Zero File Overlap)
 - Existing macOS AppKit backup (`Sources/`, `Package.swift`, `Support/`, `scripts/`, `test/`, `README.md`, `AGENTS.md`) remains 100% untouched.
 - **GPT 6.2 Astra** (Math / Parsing / Vector PDF / Golden):
   - `cross-platform/golden/**` (add `export_stage2_golden.swift`, `run_stage2_export.sh`, `fixtures/stage2-vectors-golden.json`)
-  - `cross-platform/crates/inkboard-core/**` (add `auto_check.rs`, `latex_mathml.rs`, `pdf.rs`, update `lib.rs` & `Cargo.toml`, add `tests/stage2_golden_tests.rs`)
+  - `cross-platform/crates/sumink-core/**` (add `auto_check.rs`, `latex_mathml.rs`, `pdf.rs`, update `lib.rs` & `Cargo.toml`, add `tests/stage2_golden_tests.rs`)
 - **Claude Opus 5.5** (Web AI + AutoCheck Scheduler + Settings + PDF UI + Wave 2 WASM bridge):
   - Wave 1: `cross-platform/web/**` EXCEPT `src/wasm/contract.ts`, `src/ui/copyTypes.ts`, `src/ui/copy.ts`
-  - Wave 2: `cross-platform/crates/inkboard-wasm/**` + `cross-platform/web/src/wasm/**` + WASM golden tests
+  - Wave 2: `cross-platform/crates/sumink-wasm/**` + `cross-platform/web/src/wasm/**` + WASM golden tests
 - **Gemini 4 Neon** (Stage 2 Chinese UI Copy & Docs):
   - `cross-platform/web/src/ui/copy.ts` (polish Stage 2 copy sections, preserving Stage 1 copy!)
   - `cross-platform/docs/ai-and-pdf-guide.md`, plus updates to `README.md`, `architecture.md`, `stage-roadmap.md`
 
-## 2. Pure Rust Core Stage 2 Modules (`inkboard-core`)
+## 2. Pure Rust Core Stage 2 Modules (`sumink-core`)
 1. **`auto_check.rs`** (exact port of `AutoCheck.swift`, `AutoCheckPrompts.swift`, `BlockLabeling.swift`, `BlockSegmentation.swift`, `BlockSegmentationPrompt.swift`, `Transcription.swift` cleanup + default prompts):
    - `CheckUnit`, `CheckUnitStatus` (`Unchecked`, `Checked { tag }`, `Modified { tag }`)
    - `auto_check_units(blocks)`, `auto_check_status(unit, checks)`, `is_continuation(unit, check, checks)`, `grown_from(unit, checks)`, `tag_number(tag)`

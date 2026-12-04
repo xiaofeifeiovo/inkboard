@@ -14,8 +14,9 @@ use tauri::{
 
 const MOCK_AGENT: &str = concat!(
     env!("CARGO_MANIFEST_DIR"),
-    "/../../../crates/inkboard-acp/tests/fixtures/mock_agent.py"
+    "/../../../crates/sumink-acp/tests/fixtures/mock_agent.py"
 );
+/// Legacy `.inkboard` regression sample; reading it also covers backward compatibility.
 const SAMPLE: &str = concat!(
     env!("CARGO_MANIFEST_DIR"),
     "/../../../../test/test.inkboard"
@@ -67,7 +68,7 @@ fn python_target() -> Option<Value> {
 
 fn scratch(name: &str) -> PathBuf {
     let dir = std::env::temp_dir().join(format!(
-        "inkboard-desktop-ipc-{}-{name}",
+        "sumink-desktop-ipc-{}-{name}",
         std::process::id()
     ));
     let _ = std::fs::remove_dir_all(&dir);
@@ -100,20 +101,20 @@ fn platform_info_matches_host() {
 fn pending_open_files_queue_then_events() {
     let state = test_state();
     assert!(state
-        .receive_open_files(vec!["/a.inkboard".into()])
+        .receive_open_files(vec!["/a.sumink".into()])
         .is_empty());
     assert!(state
-        .receive_open_files(vec!["/b.inkboard".into()])
+        .receive_open_files(vec!["/b.sumink".into()])
         .is_empty());
     assert_eq!(
         state.take_pending_open_files(),
-        vec!["/a.inkboard", "/b.inkboard"]
+        vec!["/a.sumink", "/b.sumink"]
     );
     assert!(state.take_pending_open_files().is_empty());
     // Once the frontend has drained the queue, opens are handed back for emitting instead.
     assert_eq!(
-        state.receive_open_files(vec!["/c.inkboard".into()]),
-        vec!["/c.inkboard"]
+        state.receive_open_files(vec!["/c.sumink".into()]),
+        vec!["/c.sumink"]
     );
     assert!(state.take_pending_open_files().is_empty());
 }
@@ -121,13 +122,17 @@ fn pending_open_files_queue_then_events() {
 #[test]
 fn board_paths_from_cli_args() {
     let dir = scratch("args");
-    std::fs::write(dir.join("笔记.inkboard"), "{}").unwrap();
+    std::fs::write(dir.join("笔记.sumink"), "{}").unwrap();
+    // Backward compatibility: legacy `.inkboard` boards passed on the command line still open.
+    std::fs::write(dir.join("旧笔记.inkboard"), "{}").unwrap();
     std::fs::write(dir.join("notes.md"), "").unwrap();
     let paths = board_paths_from_args(
         [
             "--flag",
-            "笔记.inkboard",
+            "笔记.sumink",
             "notes.md",
+            "旧笔记.inkboard",
+            "missing.sumink",
             "missing.inkboard",
             "-psn_0_123",
         ],
@@ -135,7 +140,10 @@ fn board_paths_from_cli_args() {
     );
     assert_eq!(
         paths,
-        vec![dir.join("笔记.inkboard").to_string_lossy().into_owned()]
+        vec![
+            dir.join("笔记.sumink").to_string_lossy().into_owned(),
+            dir.join("旧笔记.inkboard").to_string_lossy().into_owned(),
+        ]
     );
     std::fs::remove_dir_all(dir).unwrap();
 }
@@ -145,7 +153,7 @@ async fn bridge_lifecycle_on_ephemeral_port() {
     let state = test_state();
     assert!(!state.bridge_status().await.running);
     let status = state
-        .bridge_start(inkboard_bridge::BridgeStartRequest {
+        .bridge_start(sumink_bridge::BridgeStartRequest {
             port: 0,
             lan: false,
             token: Some("test-token".into()),
@@ -191,7 +199,7 @@ async fn bridge_lifecycle_on_ephemeral_port() {
 
     // Restarting replaces the old server (fresh token) instead of failing on a busy slot.
     let restarted = state
-        .bridge_start(inkboard_bridge::BridgeStartRequest {
+        .bridge_start(sumink_bridge::BridgeStartRequest {
             port: 0,
             lan: false,
             token: None,
@@ -223,7 +231,7 @@ async fn bridge_lifecycle_on_ephemeral_port() {
 async fn acp_pool_against_mock_agent_and_clean_shutdown() {
     let Some(_) = python_target() else { return };
     let state = test_state();
-    let target = inkboard_acp::AcpTargetRequest {
+    let target = sumink_acp::AcpTargetRequest {
         command: "/usr/bin/python3".into(),
         arguments: MOCK_AGENT.into(),
     };
@@ -231,12 +239,12 @@ async fn acp_pool_against_mock_agent_and_clean_shutdown() {
     assert_eq!(catalog.default_model, "alpha");
     let reply = state
         .acp_pool
-        .send(inkboard_acp::AcpSendRequest {
+        .send(sumink_acp::AcpSendRequest {
             command: target.command.clone(),
             arguments: target.arguments.clone(),
             model: "alpha".into(),
             thought_level: "high".into(),
-            parts: vec![inkboard_acp::PromptPart::Text { text: "hi".into() }],
+            parts: vec![sumink_acp::PromptPart::Text { text: "hi".into() }],
         })
         .await
         .unwrap();
@@ -293,10 +301,10 @@ fn ipc_platform_keychain_and_pending_files() {
     assert!(invoke(&window, "keychain_get", json!({ "key": "provider:p1" })).is_err());
 
     app.state::<AppState>()
-        .receive_open_files(vec!["/x/草稿.inkboard".into()]);
+        .receive_open_files(vec!["/x/草稿.sumink".into()]);
     assert_eq!(
         invoke(&window, "take_pending_open_files", json!({})).unwrap(),
-        json!(["/x/草稿.inkboard"])
+        json!(["/x/草稿.sumink"])
     );
     assert_eq!(
         invoke(&window, "take_pending_open_files", json!({})).unwrap(),
@@ -308,12 +316,19 @@ fn ipc_platform_keychain_and_pending_files() {
 fn ipc_files_and_native_pdf() {
     let (_app, window) = mock_app();
     let dir = scratch("files");
-    let board = dir.join("多元 统计.inkboard");
+    let board = dir.join("多元 统计.sumink");
     std::fs::write(&board, r#"{"version":2,"strokes":[]}"#).unwrap();
 
     let read = invoke(&window, "file_read_path", json!({ "path": board })).unwrap();
-    assert_eq!(read["name"], "多元 统计.inkboard");
+    assert_eq!(read["name"], "多元 统计.sumink");
     assert_eq!(read["content"], r#"{"version":2,"strokes":[]}"#);
+
+    // Backward compatibility: a legacy `.inkboard` board reads through the same command.
+    let legacy = dir.join("旧 白板.inkboard");
+    std::fs::write(&legacy, r#"{"version":1,"strokes":[]}"#).unwrap();
+    let read = invoke(&window, "file_read_path", json!({ "path": legacy })).unwrap();
+    assert_eq!(read["name"], "旧 白板.inkboard");
+    assert_eq!(read["content"], r#"{"version":1,"strokes":[]}"#);
 
     let md = invoke(
         &window,
@@ -331,7 +346,7 @@ fn ipc_files_and_native_pdf() {
     let saved = invoke(
         &window,
         "file_save_text",
-        json!({ "path": board, "suggestedName": "x.inkboard", "filterName": "Inkboard", "extensions": ["inkboard"], "content": "{}" }),
+        json!({ "path": board, "suggestedName": "x.sumink", "filterName": "Sumink", "extensions": ["sumink"], "content": "{}" }),
     )
     .unwrap();
     assert_eq!(saved["path"], board.to_string_lossy().as_ref());
@@ -365,7 +380,7 @@ fn ipc_files_and_native_pdf() {
     assert!(invoke(
         &window,
         "file_read_path",
-        json!({ "path": dir.join("缺失.inkboard") })
+        json!({ "path": dir.join("缺失.sumink") })
     )
     .is_err());
     std::fs::remove_dir_all(dir).unwrap();

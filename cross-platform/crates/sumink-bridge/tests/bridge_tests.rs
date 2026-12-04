@@ -4,8 +4,8 @@ use axum::{
     routing::{get, post},
     Json, Router,
 };
-use inkboard_acp::{config, AcpPool};
-use inkboard_bridge::*;
+use sumink_acp::{config, AcpPool};
+use sumink_bridge::*;
 use reqwest::{Client, Method};
 use serde_json::{json, Value};
 use std::{sync::Arc, time::Duration};
@@ -55,7 +55,7 @@ async fn access_status_and_shutdown() {
         .unwrap();
     assert_eq!(
         health,
-        json!({"name":"Inkboard Bridge","version":"0.1.0","ok":true,"requiresAuth":true})
+        json!({"name":"Sumink Bridge","version":"0.1.0","ok":true,"requiresAuth":true})
     );
     let url = format!("{}/v1/presets", s.local_url);
     for token in [None, Some("wrong")] {
@@ -108,7 +108,7 @@ async fn acp_over_http() {
         .iter()
         .find_map(|p| config::locate(p))
         .unwrap();
-    let target = json!({"command":python,"arguments":format!("-B \"{}/../inkboard-acp/tests/fixtures/mock_agent.py\"",env!("CARGO_MANIFEST_DIR"))});
+    let target = json!({"command":python,"arguments":format!("-B \"{}/../sumink-acp/tests/fixtures/mock_agent.py\"",env!("CARGO_MANIFEST_DIR"))});
     let (status, catalog) = call(&c, &s, "/v1/acp/catalog", target.clone()).await;
     assert_eq!(status, 200);
     assert_eq!(catalog["defaultModel"], "alpha");

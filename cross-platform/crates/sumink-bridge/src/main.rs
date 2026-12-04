@@ -1,5 +1,5 @@
-use inkboard_acp::AcpPool;
-use inkboard_bridge::{BridgeServer, BridgeStartRequest};
+use sumink_acp::AcpPool;
+use sumink_bridge::{BridgeServer, BridgeStartRequest};
 use std::{process::ExitCode, sync::Arc};
 
 async fn run() -> Result<(), String> {
@@ -17,7 +17,7 @@ async fn run() -> Result<(), String> {
             "--lan" => req.lan = true,
             "--token" => req.token = Some(args.next().ok_or("--token 缺少令牌")?),
             "--help" | "-h" => {
-                println!("inkboard-bridge [--port 18420] [--lan] [--token <hex>]");
+                println!("sumink-bridge [--port 18420] [--lan] [--token <hex>]");
                 return Ok(());
             }
             _ => return Err(format!("未知选项 {arg}")),
@@ -26,7 +26,7 @@ async fn run() -> Result<(), String> {
     let pool = Arc::new(AcpPool::new());
     let handle = BridgeServer::start(pool.clone(), req).await?;
     let status = handle.status();
-    println!("Inkboard Bridge {}", status.local_url);
+    println!("Sumink Bridge {}", status.local_url);
     for url in status.lan_urls {
         println!("LAN {url}");
     }

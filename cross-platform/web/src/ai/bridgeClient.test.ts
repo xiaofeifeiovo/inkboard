@@ -33,7 +33,7 @@ function fakeBridge(routes: Record<string, (body: any, url: string) => { status?
   return { fetchFn, calls };
 }
 
-const health = () => ({ json: { ok: true, name: 'Inkboard Bridge', version: '0.1.0', requiresAuth: true } });
+const health = () => ({ json: { ok: true, name: 'Sumink Bridge', version: '0.1.0', requiresAuth: true } });
 const presets = [
   { id: 'acp.antigravity', name: 'Antigravity (ACP)', command: 'agy', arguments: 'acp', available: true, resolvedPath: '/opt/homebrew/bin/agy', isNpx: false },
   { id: 'acp.codex', name: 'Codex (ACP)', command: 'npx', arguments: '-y @agentclientprotocol/codex-acp', available: true, resolvedPath: null, isNpx: true },
@@ -52,7 +52,7 @@ describe('BridgeClient', () => {
   it('health is unauthenticated; every /v1 call carries the Bearer token', async () => {
     const { fetchFn, calls } = fakeBridge({ 'GET /health': health, 'GET /v1/presets': () => ({ json: { presets } }) });
     const client = new BridgeClient({ url: 'http://127.0.0.1:18420/', token: ` ${TOKEN} `, fetchFn });
-    expect(await client.health()).toEqual({ ok: true, name: 'Inkboard Bridge', version: '0.1.0', requiresAuth: true });
+    expect(await client.health()).toEqual({ ok: true, name: 'Sumink Bridge', version: '0.1.0', requiresAuth: true });
     expect(calls[0]).toMatchObject({ method: 'GET', url: 'http://127.0.0.1:18420/health', auth: null });
 
     const listed = await client.presets();

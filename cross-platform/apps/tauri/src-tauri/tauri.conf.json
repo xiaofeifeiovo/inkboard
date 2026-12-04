@@ -1,8 +1,8 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "Inkboard",
+  "productName": "Sumink",
   "version": "0.1.0",
-  "identifier": "local.inkboard.crossplatform",
+  "identifier": "local.sumink.crossplatform",
   "build": {
     "beforeDevCommand": "npm --prefix ../../web run dev -- --port 5173 --strictPort",
     "beforeBuildCommand": "npm --prefix ../../web run build",
@@ -13,7 +13,7 @@
     "windows": [
       {
         "label": "main",
-        "title": "Inkboard",
+        "title": "Sumink",
         "width": 1200,
         "height": 820,
         "minWidth": 680,
@@ -40,14 +40,14 @@
     ],
     "fileAssociations": [
       {
-        "ext": ["inkboard"],
-        "name": "Inkboard 手绘文件",
-        "description": "Inkboard 手写白板",
-        "mimeType": "application/x-inkboard+json",
+        "ext": ["sumink", "inkboard"],
+        "name": "Sumink 手绘文件",
+        "description": "Sumink 手写白板",
+        "mimeType": "application/x-sumink+json",
         "role": "Editor",
         "rank": "Owner",
         "exportedType": {
-          "identifier": "local.inkboard.board",
+          "identifier": "local.sumink.board",
           "conformsTo": ["public.data", "public.content"]
         }
       }

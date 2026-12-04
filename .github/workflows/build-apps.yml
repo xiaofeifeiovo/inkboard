@@ -1,4 +1,4 @@
-name: Build Inkboard apps
+name: Build Sumink apps
 
 on:
   workflow_dispatch:
@@ -41,7 +41,7 @@ jobs:
           ls dist/assets/*.wasm
       - uses: actions/upload-artifact@v4
         with:
-          name: Inkboard-Web-PWA
+          name: Sumink-Web-PWA
           path: cross-platform/web/dist/
           if-no-files-found: error
 
@@ -74,7 +74,7 @@ jobs:
           node-version: 22
       - uses: actions/download-artifact@v4
         with:
-          name: Inkboard-Web-PWA
+          name: Sumink-Web-PWA
           path: cross-platform/web/dist
       - name: Prepare native build
         run: |
@@ -106,10 +106,10 @@ jobs:
         if: matrix.platform == 'macOS'
         run: |
           npm run build -- --ci --bundles app --config ../../../tmp/use-built-web.json
-          app=../../target/release/bundle/macos/Inkboard.app
-          codesign --force --deep --sign - "$app"
+          app=../../target/release/bundle/macos/Sumink.app
+          codesign --force --deep --sign - --identifier local.sumink.crossplatform "$app"
           codesign --verify --deep --strict "$app"
-          ditto -c -k --keepParent "$app" ../../../tmp/packages/Inkboard-macOS.zip
+          ditto -c -k --keepParent "$app" ../../../tmp/packages/Sumink-macOS.zip
 
       - uses: actions/setup-java@v4
         if: matrix.platform == 'Android'
@@ -128,7 +128,7 @@ jobs:
           apk="$(find src-tauri/gen/android/app/build/outputs/apk -name '*.apk' -print -quit)"
           tools="$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)"
           "$tools/apksigner" verify "$apk"
-          cp "$apk" ../../../tmp/packages/Inkboard-Android-arm64-debug.apk
+          cp "$apk" ../../../tmp/packages/Sumink-Android-arm64-debug.apk
 
       - name: Package unsigned iPadOS device IPA
         if: matrix.platform == 'iPadOS'
@@ -139,10 +139,10 @@ jobs:
           npm run tauri -- ios build --ci --target aarch64 --no-sign --config ../../../tmp/use-built-web.json
           ipa="$(find src-tauri/gen/apple ../../target -name '*.ipa' -print -quit | head -1)"
           unzip -tq "$ipa"
-          cp "$ipa" ../../../tmp/packages/Inkboard-iPadOS-arm64-unsigned.ipa
+          cp "$ipa" ../../../tmp/packages/Sumink-iPadOS-arm64-unsigned.ipa
 
       - uses: actions/upload-artifact@v4
         with:
-          name: Inkboard-${{ matrix.platform }}
+          name: Sumink-${{ matrix.platform }}
           path: tmp/packages/*
           if-no-files-found: error

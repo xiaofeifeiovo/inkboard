@@ -1,4 +1,4 @@
-//! `wasm-bindgen` bridge between `inkboard-core` and the Web client.
+//! `wasm-bindgen` bridge between `sumink-core` and the Web client.
 //!
 //! The TypeScript facade (`web/src/wasm/wasmAdapter.ts`) turns these raw bindings into the frozen
 //! `InkEngineApi` contract. Boards cross the boundary in a packed form ([`BoardHandle`]): stroke
@@ -12,10 +12,10 @@
 //! `LabelingUnit.isLine`, `CheckUnitStatus` tagged by `kind`), so records travel through
 //! `serde-wasm-bindgen` unchanged; only PDF options and the prompt bundle have their own DTOs.
 //!
-//! Every computation is delegated to `inkboard-core`; this crate only converts data.
+//! Every computation is delegated to `sumink-core`; this crate only converts data.
 
 use base64::{engine::general_purpose::STANDARD, Engine};
-use inkboard_core::{
+use sumink_core::{
     self as core, AutoCheckError, AutoCheckState, BlockCheck, BlockGroup, Board, BoardImage,
     CheckUnit, Corner, FixedPage, Id, Ids, InkBlock, InkPoint, LabelingUnit, LayoutOptions,
     PageOptions, PathCommand, PdfLayoutOptions, Point, Rect, Size, Stamper, Stroke, StrokeColor,
@@ -168,7 +168,7 @@ fn unpack_strokes(
 
 // MARK: - Packed board
 
-/// A board unpacked into `inkboard-core` types. Built per call by the facade and freed right after.
+/// A board unpacked into `sumink-core` types. Built per call by the facade and freed right after.
 #[wasm_bindgen]
 pub struct BoardHandle {
     board: Board,
@@ -508,7 +508,7 @@ pub fn assemble_pages(blocks: JsValue, options: JsValue) -> JsResult<JsValue> {
     to_js(&core::pages(&blocks, options))
 }
 
-// MARK: - `.inkboard` persistence
+// MARK: - `.sumink` persistence
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -525,9 +525,9 @@ fn has_auto_check(s: &AutoCheckState) -> bool {
     s.enabled || !s.checks.is_empty() || !s.pages.is_empty()
 }
 
-/// Decodes `.inkboard` v1/v2 JSON into a `BoardState`. An empty auto-check state is omitted.
-#[wasm_bindgen(js_name = decodeInkboardJson)]
-pub fn decode_inkboard_json(json: &str) -> JsResult<JsValue> {
+/// Decodes `.sumink` v1/v2 JSON into a `BoardState`. An empty auto-check state is omitted.
+#[wasm_bindgen(js_name = decodeSuminkJson)]
+pub fn decode_sumink_json(json: &str) -> JsResult<JsValue> {
     let (board, state) =
         core::decode_with_auto_check(json).map_err(|e| JsError::new(&e.to_string()))?;
     to_js(&DecodedBoard {
@@ -540,9 +540,9 @@ pub fn decode_inkboard_json(json: &str) -> JsResult<JsValue> {
 }
 
 /// Encodes the board (with image bytes set via [`BoardHandle::set_image_data`]) and the optional
-/// auto-check state (`undefined` = none) as `.inkboard` v2 JSON.
-#[wasm_bindgen(js_name = encodeInkboardJson)]
-pub fn encode_inkboard_json(board: &BoardHandle, auto_check: JsValue) -> JsResult<String> {
+/// auto-check state (`undefined` = none) as `.sumink` v2 JSON.
+#[wasm_bindgen(js_name = encodeSuminkJson)]
+pub fn encode_sumink_json(board: &BoardHandle, auto_check: JsValue) -> JsResult<String> {
     let encoded = if auto_check.is_undefined() || auto_check.is_null() {
         core::encode_json(&board.board)
     } else {
@@ -735,7 +735,7 @@ struct AutoCheckPrompts {
     readings_heading: &'static str,
 }
 
-/// Contract `AiPromptBundle`: the Swift-parity prompt constants of `inkboard-core`, verbatim.
+/// Contract `AiPromptBundle`: the Swift-parity prompt constants of `sumink-core`, verbatim.
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 struct AiPromptBundle {

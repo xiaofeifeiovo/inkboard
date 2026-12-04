@@ -1,4 +1,4 @@
-/** Hand-tuned 24×24 line icons (1.6 px strokes, round caps) drawn for Inkboard. */
+/** Hand-tuned 24×24 line icons (1.6 px strokes, round caps) drawn for Sumink. */
 import { useId, type ReactNode, type SVGProps } from 'react';
 
 type IconProps = SVGProps<SVGSVGElement> & { size?: number };

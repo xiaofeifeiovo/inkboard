@@ -1,12 +1,12 @@
-# Inkboard 跨平台技术架构（方案 A2）
+# Sumink 跨平台技术架构（方案 A2）
 
-本文档说明 Inkboard 跨平台版采用的 **方案 A2（Rust Core → WASM + Native FFI / Tauri v2）** 完整六端技术架构，涵盖核心笔迹渲染管线、手写笔与防误触策略、Stage 2 AI 管线（离屏渲染、OpenAI 兼容客户端、自动检查调度器、原生 MathML 与纯 Rust 矢量 PDF）、Stage 3 完整多端体系（`inkboard-acp`、`inkboard-bridge`、Tauri v2 桌面原生链接与移动端/PWA 桥接流程）以及 Golden 回归测试方法论。
+本文档说明 Sumink 跨平台版采用的 **方案 A2（Rust Core → WASM + Native FFI / Tauri v2）** 完整六端技术架构，涵盖核心笔迹渲染管线、手写笔与防误触策略、Stage 2 AI 管线（离屏渲染、OpenAI 兼容客户端、自动检查调度器、原生 MathML 与纯 Rust 矢量 PDF）、Stage 3 完整多端体系（`sumink-acp`、`sumink-bridge`、Tauri v2 桌面原生链接与移动端/PWA 桥接流程）以及 Golden 回归测试方法论。
 
 ---
 
 ## 1. 总体分层架构（六端全覆盖）
 
-方案 A2 的核心原则是**“算法与数据唯一真实来源（Single Source of Truth）”**：所有与手写体验、版式分析、自动检查状态判定、公式渲染和文档/PDF 兼容性强相关的纯逻辑全部沉淀在零 UI/OS 依赖的纯 Rust 库 `inkboard-core` 中；上层通过 `inkboard-wasm`（浏览器 / WebView 画布实时调用）、Tauri v2 原生 Rust IPC（直接原生链接 `inkboard-core`、`inkboard-acp`、`inkboard-bridge` 与系统钥匙串/文件/菜单）以及 `Local Companion Bridge`（跨设备受鉴权 REST 桥接）实现 **macOS、Windows、Linux、iPadOS、Android 与 Web / PWA** 六端统一。
+方案 A2 的核心原则是**“算法与数据唯一真实来源（Single Source of Truth）”**：所有与手写体验、版式分析、自动检查状态判定、公式渲染和文档/PDF 兼容性强相关的纯逻辑全部沉淀在零 UI/OS 依赖的纯 Rust 库 `sumink-core` 中；上层通过 `sumink-wasm`（浏览器 / WebView 画布实时调用）、Tauri v2 原生 Rust IPC（直接原生链接 `sumink-core`、`sumink-acp`、`sumink-bridge` 与系统钥匙串/文件/菜单）以及 `Local Companion Bridge`（跨设备受鉴权 REST 桥接）实现 **macOS、Windows、Linux、iPadOS、Android 与 Web / PWA** 六端统一。
 
 ```mermaid
 flowchart TD
@@ -23,18 +23,18 @@ flowchart TD
     end
 
     subgraph RustBridges["Rust 桥接与服务层"]
-        WasmBridge["inkboard-wasm (wasm-bindgen + Float64Array 命令流)"]
+        WasmBridge["sumink-wasm (wasm-bindgen + Float64Array 命令流)"]
         TauriNative["apps/tauri/src-tauri (原生 IPC / 系统钥匙串 / 文件关联 / 原生菜单)"]
-        BridgeServer["inkboard-bridge (127.0.0.1 / --lan REST 服务 + 恒定时间鉴权)"]
-        AcpEngine["inkboard-acp (stdio JSON-RPC 进程池 + 只读沙箱)"]
+        BridgeServer["sumink-bridge (127.0.0.1 / --lan REST 服务 + 恒定时间鉴权)"]
+        AcpEngine["sumink-acp (stdio JSON-RPC 进程池 + 只读沙箱)"]
     end
 
-    subgraph Core["纯 Rust 核心引擎 (inkboard-core，零 UI / OS 依赖)"]
+    subgraph Core["纯 Rust 核心引擎 (sumink-core，零 UI / OS 依赖)"]
         Smoother["StrokeSmoother (向心 Catmull-Rom 增量平滑)"]
         Geometry["StrokeGeometry (压力曲线 + CCW 轮廓命令流)"]
         Ops["InkOps (擦除切分 / 套索与矩形框选 / 平移 / 缩放 / 插入空间)"]
         Layout["InkLayout & PageAssembler (矢量分块 / AI 分组 / 贪心装页)"]
-        Store["BoardStore (.inkboard v1/v2 无损编解码)"]
+        Store["BoardStore (.sumink/.inkboard v1/v2 无损编解码)"]
         AutoCheckCore["auto_check (CheckUnit / WritingTracker / 固定页 / 解析与提示词)"]
         MathML["latex_mathml (零依赖 LaTeX -> 原生 MathML 转换)"]
         PdfCore["pdf (纯 Rust 矢量 PDF 1.4 生成器)"]
@@ -63,14 +63,14 @@ flowchart TD
 ### 坐标系与基础约定
 
 - **画布坐标系**：全部模块统一使用 `f64` 画布单位，原点在左上角，**y 轴向下**（与 Swift `InkboardCore` 和 HTML Canvas 2D 完全一致）。
-- **图片存储解耦**：`inkboard-core` 中的 `BoardImage` 仅保存 `{ id, frame, data }`（PNG/JPEG 原始字节或 JSON 中的 Base64），在交互编辑与排版阶段不解码像素；画布渲染由宿主平台解码缓存（`createImageBitmap` / `CGImage`），仅在纯 Rust `pdf.rs` 导出 PNG 贴图时按需用纯 Rust `png` 解码 RGB/Alpha，JPEG 字节则直接 `/DCTDecode` 零重压缩直通。
+- **图片存储解耦**：`sumink-core` 中的 `BoardImage` 仅保存 `{ id, frame, data }`（PNG/JPEG 原始字节或 JSON 中的 Base64），在交互编辑与排版阶段不解码像素；画布渲染由宿主平台解码缓存（`createImageBitmap` / `CGImage`），仅在纯 Rust `pdf.rs` 导出 PNG 贴图时按需用纯 Rust `png` 解码 RGB/Alpha，JPEG 字节则直接 `/DCTDecode` 零重压缩直通。
 - **撤销与状态隔离**：`Board` 为不可变值快照（`strokes`、`images`、`labels`、`groups`），图片字节通过引用共享避免复制；异步的 `autoCheck` 状态独立于 `Board` 之外，**绝不进入撤销栈**，避免 `⌘/Ctrl+Z` 误撤销自动检查结果或「忽视」标记。
 
 ---
 
 ## 2. 核心笔迹渲染管线
 
-Inkboard 的墨迹效果不依赖 Canvas 2D 的 `lineWidth` 描边（无法自然表达单笔内连续变化的压感粗细，且急转折易出现尖刺或重叠空洞），而是完整复刻 macOS 原版的**“增量样条采样 → 逆时针轮廓合成 → 单次非零填充”**管线。
+Sumink 的墨迹效果不依赖 Canvas 2D 的 `lineWidth` 描边（无法自然表达单笔内连续变化的压感粗细，且急转折易出现尖刺或重叠空洞），而是采用**“增量样条采样 → 逆时针轮廓合成 → 单次非零填充”**管线。
 
 ```mermaid
 flowchart LR
@@ -148,11 +148,11 @@ flowchart LR
 
 ## 4. Stage 2 AI 管线与矢量 PDF 架构
 
-Stage 2 将 macOS 原版的 AI 核心规则、LaTeX 公式渲染与矢量 PDF 生成完整迁移至纯 Rust `inkboard-core`，同时服务于 WASM（Web / PWA）与 Tauri v2 原生链路（`export_pdf_native`），并与前端离屏渲染、多后端 AI 路由（OpenAI 兼容 API + ACP / Companion Bridge）及 `AutoChecker` 串行调度器协同工作。
+Stage 2 将 AI 核心规则、LaTeX 公式渲染与矢量 PDF 生成完整迁移至纯 Rust `sumink-core`，同时服务于 WASM（Web / PWA）与 Tauri v2 原生链路（`export_pdf_native`），并与前端离屏渲染、多后端 AI 路由（OpenAI 兼容 API + ACP / Companion Bridge）及 `AutoChecker` 串行调度器协同工作。
 
 ```mermaid
 flowchart TD
-    subgraph RustCore["inkboard-core 核心模块 (WASM & 原生双端共用)"]
+    subgraph RustCore["sumink-core 核心模块 (WASM & 原生双端共用)"]
         ACCore["auto_check.rs (CheckUnit / WritingTracker / Open & Fixed Pages / Parsers / Prompts)"]
         MathCore["latex_mathml.rs (render_latex_html / latex_to_mathml)"]
         PdfCore["pdf.rs (A4 分块装页 + 矢量路径 + JPEG/PNG 嵌入)"]
@@ -176,7 +176,7 @@ flowchart TD
     PdfCore --> PdfOut["矢量 PDF 导出 (桌面原生落盘 / 移动端分享 / Web 下载)"]
 ```
 
-### 4.1 纯 Rust Stage 2 核心模块（`inkboard-core`）
+### 4.1 纯 Rust Stage 2 核心模块（`sumink-core`）
 
 1. **`auto_check.rs`**（精确移植 Swift `AutoCheck`、`AutoCheckPrompts`、`BlockLabeling`、`BlockSegmentation` 与 `Transcription` 清理逻辑）：
    - **单元与身份追踪**：`auto_check_units(blocks)` 提取顶层非纯图块及 `figure` 子块为 `CheckUnit`；`auto_check_status` 判定 `Unchecked` / `Checked { tag }` / `Modified { tag }`；`grown_from` 识别「接着写」扩展或合并。
@@ -200,7 +200,7 @@ flowchart TD
 
 ## 5. Stage 3 完整六端原生与桥接架构
 
-Stage 3 引入两个新的纯 Rust crate（`inkboard-acp`、`inkboard-bridge`）与 Tauri v2 桌面/移动端壳层（`cross-platform/apps/tauri`），实现所有平台之间的协议统一（DTO 定义冻结在 [STAGE3_CONTRACT.md](../contracts/STAGE3_CONTRACT.md)）。
+Stage 3 引入两个新的纯 Rust crate（`sumink-acp`、`sumink-bridge`）与 Tauri v2 桌面/移动端壳层（`cross-platform/apps/tauri`），实现所有平台之间的协议统一（DTO 定义冻结在 [STAGE3_CONTRACT.md](../contracts/STAGE3_CONTRACT.md)）。
 
 ```mermaid
 flowchart LR
@@ -216,9 +216,9 @@ flowchart LR
 
     subgraph LocalEngine["桌面端原生引擎与桥接 (Stage 3 已完成)"]
         Keychain["系统钥匙串 (Keychain / Credential Manager / Secret Service)"]
-        TauriIPC["Tauri 原生 IPC (inkboard-core PDF / 文件 / 菜单 / HTTP)"]
-        Bridge["inkboard-bridge (REST + 64-hex Bearer Token + /v1/openai/proxy)"]
-        DirectACP["inkboard-acp (stdio JSON-RPC 进程池 + $TMPDIR/Inkboard-ACP 只读沙箱)"]
+        TauriIPC["Tauri 原生 IPC (sumink-core PDF / 文件 / 菜单 / HTTP)"]
+        Bridge["sumink-bridge (REST + 64-hex Bearer Token + /v1/openai/proxy)"]
+        DirectACP["sumink-acp (stdio JSON-RPC 进程池 + $TMPDIR/Sumink-ACP 只读沙箱)"]
     end
 
     WebPWA --> OpenAI
@@ -235,15 +235,15 @@ flowchart LR
     Bridge -. "可选免 CORS 转发" .-> OpenAI
 ```
 
-### 5.1 纯 Rust 通用 ACP 客户端（`cross-platform/crates/inkboard-acp`）
+### 5.1 纯 Rust 通用 ACP 客户端（`cross-platform/crates/sumink-acp`）
 
 - **协议与生命周期**：基于 `stdin`/`stdout` 逐行 JSON-RPC 2.0，完整实现 `initialize`、`authenticate`（遇到 `-32000` 自动尝试首个认证方式并重试）、`session/new`、`session/set_config_option`（兼容 `model` 与多厂商思考档位字段 `thought_level` / `reasoning_effort` / `effort` / `thinking_level`）、`session/prompt` 与多轮会话管理。
 - **内置预设与 PATH 补全**：提供 `acp.antigravity`（`agy acp`）、`acp.claude-code`（优先 `claude-agent-acp`/`claude-code-acp`，回退 `npx -y @agentclientprotocol/claude-agent-acp`）、`acp.codex`（优先 `codex-acp`，回退 `npx -y @agentclientprotocol/codex-acp`），并标记 `isNpx` 供前端避免静默拉起下载；自动补齐桌面 GUI 启动时缺失的 `~/.local/bin`、`/opt/homebrew/bin` 等搜索路径。
-- **进程池与只读沙箱**：按 `(command, arguments)` 池化复用子进程（支持 `acp_prune` 与 `acp_shutdown`）；`initialize` 不声明文件或终端能力，`session/request_permission` 一律拒绝，会话 `cwd` 固定隔离在 `$TMPDIR/Inkboard-ACP`，并在 `promptCapabilities.image == false` 时显式拒绝图片请求。
+- **进程池与只读沙箱**：按 `(command, arguments)` 池化复用子进程（支持 `acp_prune` 与 `acp_shutdown`）；`initialize` 不声明文件或终端能力，`session/request_permission` 一律拒绝，会话 `cwd` 固定隔离在 `$TMPDIR/Sumink-ACP`，并在 `promptCapabilities.image == false` 时显式拒绝图片请求。
 
-### 5.2 Local Companion Bridge（`cross-platform/crates/inkboard-bridge`）
+### 5.2 Local Companion Bridge（`cross-platform/crates/sumink-bridge`）
 
-- **双运行形态**：既可作为库嵌入 Tauri 桌面端（在「AI 设置 → 服务连接」中通过 `bridge_start` / `bridge_stop` / `bridge_status` 启停），也可作为独立 CLI 运行（`cargo run -p inkboard-bridge [-- --lan]`）。
+- **双运行形态**：既可作为库嵌入 Tauri 桌面端（在「AI 设置 → 服务连接」中通过 `bridge_start` / `bridge_stop` / `bridge_status` 启停），也可作为独立 CLI 运行（`cargo run -p sumink-bridge [-- --lan]`）。
 - **安全与鉴权模型**：
   - 默认绑定 `127.0.0.1:18420`，仅显式启用 `--lan` 时监听 `0.0.0.0:<port>`；
   - 默认生成 32 字节（64 位十六进制）高熵 Bearer Token，除 `GET /health` 外全部 `/v1/*` 接口强制执行**恒定时间（constant-time）Token 比对**，未授权返回 `401 { "error": "unauthorized" }`；
@@ -254,9 +254,9 @@ flowchart LR
 
 - **桌面/移动双入口**：`src-tauri` 使用 `#[cfg_attr(mobile, tauri::mobile_entry_point)]` 统一桌面与移动端构建，并通过 `platform_info` 返回 `{ platform, isMobile, supportsAcp, supportsKeychain, supportsBridgeServer }`，让前端按平台能力动态适配。
 - **原生链接与桌面集成**：
-  - 原生直接链接 `inkboard-core::pdf`（`export_pdf_native`）生成 A4 矢量 PDF 并通过系统文件对话框（`file_save_bytes`）保存；
-  - 原生文件系统与 `.inkboard` 文件关联（`take_pending_open_files`、`inkboard://open-file`、`file_open_dialog`、`file_save_text`、`file_read_path`），以及全局转换同目录 `.md` 直写（`file_save_sibling_markdown`）；
-  - 系统原生菜单栏通过 `inkboard://menu-action` 事件驱动前端动作；
+  - 原生直接链接 `sumink-core::pdf`（`export_pdf_native`）生成 A4 矢量 PDF 并通过系统文件对话框（`file_save_bytes`）保存；
+  - 原生文件系统与 `.sumink` / `.inkboard` 文件关联（`take_pending_open_files`、`sumink://open-file`、`file_open_dialog`、`file_save_text`、`file_read_path`），以及全局转换同目录 `.md` 直写（`file_save_sibling_markdown`）；
+  - 系统原生菜单栏通过 `sumink://menu-action` 事件驱动前端动作；
   - 系统钥匙串（`keychain_get` / `keychain_set` / `keychain_delete`）安全管理 API Key，搭配原生 `openai_http_request` 彻底免除 CORS。
 - **移动端适配流程**：iPadOS / Android 既可通过 PWA 零安装使用（支持 Apple Pencil / S-Pen 压感、防误触与 Web Share API 原生分享），也可通过 `cargo tauri ios` / `cargo tauri android` 打包为原生 App，并统一经 **Local Companion Bridge** 复用桌面端 ACP Agent。
 
@@ -264,9 +264,9 @@ flowchart LR
 
 | 能力维度 | Web / PWA | Tauri v2 桌面端（macOS / Win / Linux） | iPadOS / Android（PWA / Tauri Mobile） |
 | :--- | :--- | :--- | :--- |
-| **矢量手写与 `.inkboard` v2** | ✅ `inkboard-wasm` + 三层 Canvas 2D | ✅ 同款引擎 + 原生 `.inkboard` 双击关联 | ✅ 压感 + 防误触 + 云盘/系统文件互通 |
+| **矢量手写与 `.sumink` / `.inkboard` v2** | ✅ `sumink-wasm` + 三层 Canvas 2D | ✅ 同款引擎 + 原生 `.sumink`/`.inkboard` 双击关联 | ✅ 压感 + 防误触 + 云盘/系统文件互通 |
 | **OpenAI 兼容 API（四模块）** | ✅ 直连 / 可选 CORS 代理 / 经 Bridge 免 CORS | ✅ Rust 原生 `openai_http_request` 免 CORS | ✅ 直连 / Tauri 原生 / 经 Bridge 免 CORS |
-| **本地 ACP Agent**（Antigravity / Claude / Codex / 自定义） | ✅ 经 **Local Companion Bridge** 安全调用桌面端 | ✅ `inkboard-acp` 原生子进程池 + 只读沙箱 | ✅ 经 **Local Companion Bridge** 局域网调用桌面端 |
+| **本地 ACP Agent**（Antigravity / Claude / Codex / 自定义） | ✅ 经 **Local Companion Bridge** 安全调用桌面端 | ✅ `sumink-acp` 原生子进程池 + 只读沙箱 | ✅ 经 **Local Companion Bridge** 局域网调用桌面端 |
 | **API Key 安全存储** | 当前浏览器本地存储（界面明示边界） | ✅ 系统钥匙串（Keychain / Credential Manager / Secret Service） | 浏览器本地存储 / 平台安全存储 |
 | **文档与导出（PNG / 矢量 PDF / `.md`）** | ✅ WASM 离线 PDF + 浏览器下载 | ✅ 原生 Rust `export_pdf_native` + 同目录 `.md` 落盘 + 原生菜单 | ✅ 离线矢量 PDF + Web Share API 系统原生分享 |
 
@@ -274,14 +274,13 @@ flowchart LR
 
 ## 6. Golden 回归测试与多端自动化验证方法论
 
-为确保 Rust `inkboard-core` 在几何、排版、持久化、自动检查状态机、公式渲染与 PDF 布局上与 Swift 参考核心达到**确定性等价**，并保障 Stage 3 ACP 与 Bridge 协议零漂移，跨平台工程建立了三层回归门禁：
+为确保 Rust `sumink-core` 在几何、排版、持久化、自动检查状态机、公式渲染与 PDF 布局上与参考核心达到**确定性等价**，并保障 Stage 3 ACP 与 Bridge 协议零漂移，跨平台工程建立了三层回归门禁：
 
-1. **Swift Golden 基线提取（`cross-platform/golden/`）**：直接调用根目录 `InkboardCore`（零修改原版代码），生成三份冻结的 Golden JSON 夹具：
-   - **`core-vectors-golden.json`**：`StrokeSmoother` 输出点列、`StrokeGeometry.radius` 压力曲线、包围盒及路径命令流统计特征，`InkOps` 全部纯编辑算子，以及 `.inkboard` v1/v2 规范化编解码与往返一致性；
+1. **Golden 基线夹具（`cross-platform/golden/`）**：由早期 Swift 原型提取的三份冻结 Golden JSON 夹具：
+   - **`core-vectors-golden.json`**：`StrokeSmoother` 输出点列、`StrokeGeometry.radius` 压力曲线、包围盒及路径命令流统计特征，`InkOps` 全部纯编辑算子，以及 `.sumink`/`.inkboard` v1/v2 规范化编解码与往返一致性；
    - **`real-samples-golden.json`**：`InkLayout.analyze`（含 `useGroups: false/true`）与 `PageAssembler.pages`，直接覆盖根目录 `test/` 下的全部 **5 份真实手写样本**；
    - **`stage2-vectors-golden.json`**：覆盖 `auto_check.rs`、`latex_mathml.rs` 与 `pdf.rs` 的全部核心状态判定、解析、MathML 结构与 A4 分页缩放结果。
 2. **浮点容差与精确断言**：几何坐标采用显式容差（`1e-4`–`1e-6`），离散结构（分块数量、块类型、行数、笔画 ID 集合、阅读顺序、页切分结果、自动检查状态、MathML 结构与 JSON 键排序）采用**零误差精确断言**。
-3. **三层持续回归门禁**：
-   - **Rust Workspace（`cargo test --workspace`）**：覆盖 `inkboard-core`（含 Stage 0 & Stage 2 Golden）、`inkboard-acp`（离线 Mock Agent 协议/会话/认证/权限拒绝测试）与 `inkboard-bridge`（Bearer Token 恒定时间鉴权、CORS、ACP 路由与 OpenAI 代理端到端测试）；
-   - **Web / 前端（`npm run typecheck && npm test`）**：覆盖严格 TypeScript 校验、Mock HTTP AI 测试、Companion Bridge 客户端测试、AutoChecker 调度测试与真实 WASM Golden 回归；
-   - **macOS 原版基线（`INKBOARD_BUILD_DIR=/tmp/x scripts/build.sh check`）**：保持根目录原版 100% 零侵入且自检持续通过。
+3. **持续回归门禁**：
+   - **Rust Workspace（`cargo test --workspace --exclude sumink-wasm`）**：覆盖 `sumink-core`（含 Stage 0 & Stage 2 Golden）、`sumink-acp`（离线 Mock Agent 协议/会话/认证/权限拒绝测试）、`sumink-bridge`（Bearer Token 恒定时间鉴权、CORS、ACP 路由与 OpenAI 代理端到端测试）与 `sumink-desktop`；
+   - **Web / 前端（`npm run typecheck && npm test`）**：覆盖严格 TypeScript 校验、Mock HTTP AI 测试、Companion Bridge 客户端测试、AutoChecker 调度测试与真实 WASM Golden 回归。

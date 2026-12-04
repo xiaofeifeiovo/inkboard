@@ -8,10 +8,10 @@
  * Companion Bridge *client* lives in `ai/bridgeClient.ts`).
  */
 import {
-  INKBOARD_EXTENSION,
   downloadBlob,
-  pickInkboardFile,
-  saveInkboardFile,
+  normalizeSuminkFileName,
+  pickSuminkFile,
+  saveSuminkFile,
   supportsFileSystemAccess,
   type FileHandleLike,
 } from '../model/fileIO';
@@ -27,7 +27,7 @@ import {
   type SavedFile,
 } from './types';
 
-export const SECRET_PREFIX = 'inkboard.secret.';
+export const SECRET_PREFIX = 'sumink.secret.';
 
 type SecretStorage = KeyValueStorage & { removeItem?(key: string): void };
 
@@ -159,14 +159,14 @@ export function createWebAdapter(options: WebAdapterOptions = {}): PlatformAdapt
     bridgeStop: async () => ({ running: false, lanUrls: [], lanEnabled: false }),
 
     async openBoardFile(): Promise<NativeFile | null> {
-      const file = await pickInkboardFile();
+      const file = await pickSuminkFile();
       return file ? { path: '', name: file.name, content: file.text, handle: file.handle ?? undefined } : null;
     },
     readBoardPath: () => unsupported('file paths'),
     async saveBoardFile(opts) {
-      const fileName = opts.suggestedName.endsWith(INKBOARD_EXTENSION) ? opts.suggestedName : opts.suggestedName + INKBOARD_EXTENSION;
+      const fileName = normalizeSuminkFileName(opts.suggestedName);
       if (supportsFileSystemAccess()) {
-        const result = await saveInkboardFile(opts.content, fileName, (opts.handle as FileHandleLike | null) ?? null, opts.saveAs);
+        const result = await saveSuminkFile(opts.content, fileName, (opts.handle as FileHandleLike | null) ?? null, opts.saveAs);
         return result ? { path: '', name: result.name, handle: result.handle ?? undefined } : null;
       }
       return deliver(new Blob([opts.content], { type: 'application/json' }), fileName);

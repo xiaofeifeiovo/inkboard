@@ -158,7 +158,7 @@ describe('AppStore viewport', () => {
 });
 
 describe('AppStore documents & autosave', () => {
-  it('loads .inkboard JSON and notices autoCheck metadata', () => {
+  it('loads .sumink JSON and notices autoCheck metadata', () => {
     const store = makeStore();
     const source = makeStore();
     const s = source.addStroke(line(0, 0, 80, 20), 2.6, BLUE)!;

@@ -1,10 +1,10 @@
 [workspace]
 resolver = "2"
 members = [
-    "crates/inkboard-core",
-    "crates/inkboard-wasm",
-    "crates/inkboard-acp",
-    "crates/inkboard-bridge",
+    "crates/sumink-core",
+    "crates/sumink-wasm",
+    "crates/sumink-acp",
+    "crates/sumink-bridge",
     "apps/tauri/src-tauri",
 ]
 

@@ -3,7 +3,7 @@
  * (service + model + thinking level) of each of the four modules, plus prompts, the page-image
  * limit, 分块方式, 自动重新检查 and the Local Companion Bridge. Mirrors macOS `AISettings`
  * (UserDefaults `ai.v2.config` / `ai.v2.modelCatalogs`) in `localStorage` under
- * `inkboard.ai.v2.config` / `inkboard.ai.v2.catalogs`.
+ * `sumink.ai.v2.config` / `sumink.ai.v2.catalogs`.
  *
  * API keys: in a browser they stay in this browser's local storage (the dialog says so). On the
  * desktop (`keychain`), they live in the OS keychain under `provider:<id>`, are read lazily (when
@@ -82,8 +82,8 @@ export interface PromptDefaults {
   documentPrompt: string;
 }
 
-export const CONFIG_KEY = 'inkboard.ai.v2.config';
-export const CATALOGS_KEY = 'inkboard.ai.v2.catalogs';
+export const CONFIG_KEY = 'sumink.ai.v2.config';
+export const CATALOGS_KEY = 'sumink.ai.v2.catalogs';
 export const DEFAULT_PROVIDER_ID = 'openai-default';
 export const DEFAULT_BASE_URL = 'https://api.openai.com/v1';
 export const DEFAULT_BRIDGE_PORT = 18420;
@@ -705,7 +705,7 @@ export class AISettingsStore {
           else await keychain.setSecret(account, secret);
         } catch (error) {
           this.secretWriteFailed = true;
-          console.warn('[inkboard] keychain write failed', error);
+          console.warn('[sumink] keychain write failed', error);
         }
       }
     });

@@ -3,7 +3,7 @@
  * `StrokeSmoother`, `InkOps`, `BoardStore`, `PageAssembler`, a simplified `InkLayout`, and the
  * Stage 2 cores: `LatexMathML`, `PDFExport`, the 自动检查 / AI-parsing helpers and frozen prompts).
  *
- * It exists so the whole Web UI runs and is testable before `inkboard-wasm` is built. Once the
+ * It exists so the whole Web UI runs and is testable before `sumink-wasm` is built. Once the
  * compiled package is present under `src/wasm/pkg/`, `engine.ts` loads that instead; nothing in
  * the app imports this file directly. `createStage2Fallback` also backs the Stage 2 methods of the
  * WASM facade until Wave 2 exports them from Rust.
@@ -22,7 +22,7 @@ import {
   translateBoard,
 } from './fallback/ops';
 import { analyzeLayout, assemblePages } from './fallback/layout';
-import { decodeInkboardJson, encodeInkboardJson } from './fallback/store';
+import { decodeSuminkJson, encodeSuminkJson } from './fallback/store';
 import { createStage2Fallback } from './fallback/stage2';
 import type { PdfEngineCore } from './fallback/pdf';
 
@@ -52,8 +52,8 @@ export function createFallbackEngine(): InkEngineApi {
     minimumSpaceDelta,
     analyzeLayout,
     assemblePages,
-    decodeInkboardJson,
-    encodeInkboardJson,
+    decodeSuminkJson,
+    encodeSuminkJson,
     ...createStage2Fallback(core),
   };
 }

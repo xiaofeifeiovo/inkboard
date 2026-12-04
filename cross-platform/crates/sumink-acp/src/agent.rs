@@ -60,12 +60,12 @@ impl AcpAgent {
         Self::start(&Target::try_from(target)?).await
     }
     pub(crate) async fn start(target: &Target) -> Result<Arc<Self>, AcpError> {
-        let cwd = std::env::temp_dir().join("Inkboard-ACP");
+        let cwd = std::env::temp_dir().join("Sumink-ACP");
         let conn = Connection::launch(target, &cwd)?;
         let hello = json!({
             "protocolVersion": 1,
             "clientCapabilities": {"fs": {"readTextFile": false, "writeTextFile": false}, "terminal": false},
-            "clientInfo": {"name": "Inkboard", "version": "1.0"}
+            "clientInfo": {"name": "Sumink", "version": "1.0"}
         });
         let init = tokio::time::timeout(Duration::from_secs(60), conn.request("initialize", hello))
             .await

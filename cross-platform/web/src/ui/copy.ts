@@ -1,15 +1,15 @@
 import type { AppCopy } from './copyTypes';
 
 /**
- * Inkboard 跨平台版中文界面文案。
+ * Sumink 跨平台版中文界面文案。
  * 术语与交互表述对齐 macOS AppKit 原版，同时兼顾 Windows / Linux / iPadOS / Android / Web 使用习惯。
  */
 export const copy: AppCopy = {
   app: {
-    name: 'Inkboard',
+    name: 'Sumink',
     subtitle: '跨平台手写白板',
     untitledBoard: '未命名',
-    pwaDescription: '轻量流畅的跨平台手写白板，支持压感墨迹、矢量分块与 .inkboard 文稿互通',
+    pwaDescription: '轻量流畅的跨平台手写白板，支持压感墨迹、矢量分块与 .sumink / .inkboard 文稿互通',
   },
   tools: {
     pen: '钢笔',
@@ -117,7 +117,7 @@ export const copy: AppCopy = {
     zoomPercent: (percent: number) => `${Math.round(percent)}%`,
     insertSpaceHint: '上下拖动以插入或收拢空间',
     emptyCanvasTitle: '开始自由书写',
-    emptyCanvasHint: '支持手写笔压感、橡皮擦切分、套索选择与 .inkboard 文稿互通',
+    emptyCanvasHint: '支持手写笔压感、橡皮擦切分、套索选择与 .sumink / .inkboard 文稿互通',
   },
   toasts: {
     openedFile: (name: string) => `已打开「${name}」`,
@@ -125,7 +125,7 @@ export const copy: AppCopy = {
     exportedPng: '已导出 PNG 图片',
     exportedPdf: '已导出矢量 PDF',
     insertedImages: (count: number) => `已插入 ${count} 张图片`,
-    invalidFile: '无法解析该 .inkboard 文件，请确认格式正确',
+    invalidFile: '无法解析该 .sumink / .inkboard 文件，请确认格式正确',
     invalidImage: '无法读取所选图片，请使用常见图片格式',
     emptyExport: '画布为空，暂无可导出的内容',
     autoCheckPreservedHint: '已保留文稿中的自动检查记录',
@@ -170,8 +170,8 @@ export const copy: AppCopy = {
       { group: 'editing', keys: '⌘/Ctrl + Z', description: '撤销' },
       { group: 'editing', keys: '⇧⌘/Ctrl + Z', description: '重做' },
       { group: 'editing', keys: '⌘/Ctrl + V', description: '粘贴剪贴板图片' },
-      { group: 'files', keys: '⌘/Ctrl + O', description: '打开 .inkboard 文件' },
-      { group: 'files', keys: '⌘/Ctrl + S', description: '保存 .inkboard 文件' },
+      { group: 'files', keys: '⌘/Ctrl + O', description: '打开 .sumink / .inkboard 文件' },
+      { group: 'files', keys: '⌘/Ctrl + S', description: '保存 .sumink 文件' },
       { group: 'files', keys: '⇧⌘/Ctrl + E', description: '导出 PNG 图片' },
       { group: 'files', keys: '⇧⌘/Ctrl + P', description: '导出矢量 PDF' },
       { group: 'ai', keys: '⇧⌘/Ctrl + L', description: '局部转换：公式 → LaTeX' },
@@ -317,7 +317,7 @@ export const copy: AppCopy = {
       statusNeedsUrl: '请填写有效的 http(s) Base URL',
       statusError: (message: string) => `连接失败：${message}`,
       privacyNote:
-        'API Key 仅保存在当前浏览器的本地存储中，请求直接发往您配置的 Base URL（或代理地址），不经过 Inkboard 任何服务器。',
+        'API Key 仅保存在当前浏览器的本地存储中，请求直接发往您配置的 Base URL（或代理地址），不经过 Sumink 任何服务器。',
       desktopKeychainNote:
         '桌面端已启用系统钥匙串（macOS 钥匙串 / Windows 凭据管理器 / Linux Secret Service）安全保存 API Key，不写入明文配置，且 HTTP 请求原生直连、不受 CORS 限制。',
       acpDesktopOnlyNote:
@@ -349,7 +349,7 @@ export const copy: AppCopy = {
       desktopDescription:
         '启动后，同机浏览器或局域网内的 iPad / Android 设备可凭配对 Token 安全调用本机 ACP Agent，并支持免 CORS 转发 OpenAI 兼容 API。',
       remoteDescription:
-        '连接到电脑上的 Inkboard 桌面端或独立 inkboard-bridge 服务，在网页 / iPad / Android 上调用桌面端 ACP Agent，并可绕过浏览器 CORS 限制。',
+        '连接到电脑上的 Sumink 桌面端或独立 sumink-bridge 服务，在网页 / iPad / Android 上调用桌面端 ACP Agent，并可绕过浏览器 CORS 限制。',
       startServer: '启动桥接服务',
       stopServer: '停止桥接服务',
       statusRunning: '桥接服务运行中',

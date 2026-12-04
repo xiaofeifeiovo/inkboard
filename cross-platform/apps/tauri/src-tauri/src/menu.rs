@@ -1,5 +1,5 @@
 //! Native Chinese menu bar (desktop only). Custom items carry the contract's menu-action id and are
-//! forwarded to the webview as `inkboard://menu-action { action }`; editing items are the
+//! forwarded to the webview as `sumink://menu-action { action }`; editing items are the
 //! platform's predefined ones so text fields keep working.
 //!
 //! Accelerators are attached on macOS only: there WKWebView sees a key equivalent first and the
@@ -12,7 +12,7 @@ use tauri::{
     AppHandle, Emitter, Runtime,
 };
 
-pub const MENU_ACTION_EVENT: &str = "inkboard://menu-action";
+pub const MENU_ACTION_EVENT: &str = "sumink://menu-action";
 
 /// Every contract `MenuAction`, in menu order.
 pub const MENU_ACTIONS: [&str; 14] = [
@@ -108,7 +108,7 @@ pub fn build<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
 
     #[cfg(target_os = "macos")]
     {
-        let app_menu = SubmenuBuilder::new(app, "Inkboard")
+        let app_menu = SubmenuBuilder::new(app, "Sumink")
             .about(None)
             .separator()
             .services()

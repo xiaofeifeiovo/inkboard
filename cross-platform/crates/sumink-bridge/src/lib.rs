@@ -7,7 +7,7 @@ use axum::{
     routing::{delete, get, post},
     Json, Router,
 };
-use inkboard_acp::*;
+use sumink_acp::*;
 pub use proxy::{forward_openai_request, OpenAiProxyRequest, OpenAiProxyResponse};
 use rand::{rngs::OsRng, RngCore};
 use serde::{Deserialize, Serialize};
@@ -165,7 +165,7 @@ impl BridgeServer {
 }
 
 async fn health() -> Json<Value> {
-    Json(json!({"ok": true, "name": "Inkboard Bridge", "version": "0.1.0", "requiresAuth": true}))
+    Json(json!({"ok": true, "name": "Sumink Bridge", "version": "0.1.0", "requiresAuth": true}))
 }
 
 async fn presets(State(s): State<App>) -> Json<Value> {

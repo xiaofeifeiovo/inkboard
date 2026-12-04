@@ -1893,80 +1893,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "inkboard-acp"
-version = "0.1.0"
-dependencies = [
- "serde",
- "serde_json",
- "thiserror 2.0.21",
- "tokio",
- "tokio-util",
- "uuid",
-]
-
-[[package]]
-name = "inkboard-bridge"
-version = "0.1.0"
-dependencies = [
- "axum",
- "inkboard-acp",
- "rand 0.8.8",
- "reqwest 0.12.28",
- "serde",
- "serde_json",
- "subtle",
- "tokio",
-]
-
-[[package]]
-name = "inkboard-core"
-version = "0.1.0"
-dependencies = [
- "base64 0.22.1",
- "flate2",
- "png 0.17.16",
- "serde",
- "serde_json",
- "uuid",
-]
-
-[[package]]
-name = "inkboard-desktop"
-version = "0.1.0"
-dependencies = [
- "block2",
- "inkboard-acp",
- "inkboard-bridge",
- "inkboard-core",
- "keyring",
- "objc2",
- "objc2-app-kit",
- "objc2-foundation",
- "objc2-web-kit",
- "reqwest 0.12.28",
- "serde",
- "serde_json",
- "tauri",
- "tauri-build",
- "tauri-plugin-dialog",
- "tokio",
-]
-
-[[package]]
-name = "inkboard-wasm"
-version = "0.1.0"
-dependencies = [
- "base64 0.22.1",
- "inkboard-core",
- "js-sys",
- "serde",
- "serde-wasm-bindgen",
- "serde_json",
- "uuid",
- "wasm-bindgen",
-]
-
-[[package]]
 name = "inout"
 version = "0.1.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3951,6 +3877,80 @@ name = "subtle"
 version = "2.6.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "13c2bddecc57b384dee18652358fb23172facb8a2c51ccc10d74c157bdea3292"
+
+[[package]]
+name = "sumink-acp"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+ "tokio",
+ "tokio-util",
+ "uuid",
+]
+
+[[package]]
+name = "sumink-bridge"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "rand 0.8.8",
+ "reqwest 0.12.28",
+ "serde",
+ "serde_json",
+ "subtle",
+ "sumink-acp",
+ "tokio",
+]
+
+[[package]]
+name = "sumink-core"
+version = "0.1.0"
+dependencies = [
+ "base64 0.22.1",
+ "flate2",
+ "png 0.17.16",
+ "serde",
+ "serde_json",
+ "uuid",
+]
+
+[[package]]
+name = "sumink-desktop"
+version = "0.1.0"
+dependencies = [
+ "block2",
+ "keyring",
+ "objc2",
+ "objc2-app-kit",
+ "objc2-foundation",
+ "objc2-web-kit",
+ "reqwest 0.12.28",
+ "serde",
+ "serde_json",
+ "sumink-acp",
+ "sumink-bridge",
+ "sumink-core",
+ "tauri",
+ "tauri-build",
+ "tauri-plugin-dialog",
+ "tokio",
+]
+
+[[package]]
+name = "sumink-wasm"
+version = "0.1.0"
+dependencies = [
+ "base64 0.22.1",
+ "js-sys",
+ "serde",
+ "serde-wasm-bindgen",
+ "serde_json",
+ "sumink-core",
+ "uuid",
+ "wasm-bindgen",
+]
 
 [[package]]
 name = "swift-rs"

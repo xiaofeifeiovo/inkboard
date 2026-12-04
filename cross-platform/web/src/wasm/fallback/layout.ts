@@ -3,7 +3,7 @@
  *
  * The real segmentation (stroke classes, fraction / equals / tall-operator cues, column gutters,
  * enclosure detection, recursive XY-cut) lives in Swift `InkLayout` and is being ported to
- * `inkboard-core`; this heuristic version only needs to produce plausible blocks so the
+ * `sumink-core`; this heuristic version only needs to produce plausible blocks so the
  * "显示分块" overlay and pagination UI can be exercised before Wave 2.
  */
 import type {

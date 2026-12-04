@@ -1,5 +1,5 @@
-/* Inkboard offline service worker: app-shell precache + stale-while-revalidate for same-origin GETs. */
-const CACHE = 'inkboard-shell-v1';
+/* Sumink offline service worker: app-shell precache + stale-while-revalidate for same-origin GETs. */
+const CACHE = 'sumink-shell-v1';
 const SHELL = ['./', './index.html', './manifest.webmanifest', './favicon.svg', './icons/icon-192.svg', './icons/icon-512.svg'];
 
 self.addEventListener('install', (event) => {

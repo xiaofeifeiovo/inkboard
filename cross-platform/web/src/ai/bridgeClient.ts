@@ -1,5 +1,5 @@
 /**
- * Client of the Local Companion Bridge (`inkboard-bridge`, or the bridge embedded in Inkboard
+ * Client of the Local Companion Bridge (`sumink-bridge`, or the bridge embedded in Sumink
  * Desktop) — STAGE3_CONTRACT §3. Lets Web / PWA / iPadOS / Android call the desktop's local ACP
  * agents and forward OpenAI-compatible requests without browser CORS limits.
  *
@@ -66,7 +66,7 @@ function mixedContentHint(url: string): string {
   try {
     const target = new URL(url);
     const local = target.hostname === '127.0.0.1' || target.hostname === 'localhost' || target.hostname === '[::1]';
-    if (target.protocol === 'http:' && !local) return '\n\n当前页面通过 HTTPS 打开，浏览器会拦截 http 局域网地址（混合内容）。请改用 http 方式打开 Inkboard 网页版，或使用桌面端 / 本机地址。';
+    if (target.protocol === 'http:' && !local) return '\n\n当前页面通过 HTTPS 打开，浏览器会拦截 http 局域网地址（混合内容）。请改用 http 方式打开 Sumink 网页版，或使用桌面端 / 本机地址。';
   } catch {
     // Ignore.
   }
@@ -97,10 +97,10 @@ export class BridgeClient {
   /** `GET /health` (unauthenticated). */
   async health(signal?: AbortSignal): Promise<BridgeHealth> {
     const json = await this.request('GET', '/health', undefined, signal, false);
-    if (!isObject(json) || json.ok !== true) throw new BridgeError('badResponse', '桥接服务的回应无法识别，请确认地址指向 Inkboard Bridge。');
+    if (!isObject(json) || json.ok !== true) throw new BridgeError('badResponse', '桥接服务的回应无法识别，请确认地址指向 Sumink Bridge。');
     return {
       ok: true,
-      name: typeof json.name === 'string' ? json.name : 'Inkboard Bridge',
+      name: typeof json.name === 'string' ? json.name : 'Sumink Bridge',
       version: typeof json.version === 'string' ? json.version : '',
       requiresAuth: json.requiresAuth !== false,
     };

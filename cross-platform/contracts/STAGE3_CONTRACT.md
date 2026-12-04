@@ -1,10 +1,10 @@
-# Inkboard Stage 3 Contract: Tauri v2 Desktop/Mobile, Rust ACP Client & Local Companion Bridge
+# Sumink Stage 3 Contract: Tauri v2 Desktop/Mobile, Rust ACP Client & Local Companion Bridge
 
 ## 1. Coexistence & Ownership (Zero File Overlap)
 - Existing macOS AppKit backup (`Sources/`, `Package.swift`, `Support/`, `scripts/`, `test/`, `README.md`, `AGENTS.md`) remains 100% untouched.
 - **GPT 6.2 Astra** (Wave 1 — Rust ACP Protocol Engine & Companion Bridge Server):
-  - `cross-platform/crates/inkboard-acp/**`
-  - `cross-platform/crates/inkboard-bridge/**`
+  - `cross-platform/crates/sumink-acp/**`
+  - `cross-platform/crates/sumink-bridge/**`
 - **Claude Opus 5.5**:
   - Wave 1: `cross-platform/web/**` (EXCEPT `src/wasm/contract.ts`, `src/ui/copyTypes.ts`, `src/ui/copy.ts`)
   - Wave 2: `cross-platform/apps/tauri/**` + workspace wiring (`apps/tauri/src-tauri`) + end-to-end live Bridge ↔ Web verification
@@ -12,7 +12,7 @@
   - `cross-platform/web/src/ui/copy.ts`
   - `cross-platform/docs/desktop-mobile-bridge-guide.md`, plus updates to `README.md`, `architecture.md`, `stage-roadmap.md`
 
-## 2. Shared Wire DTOs (JSON camelCase across `inkboard-acp`, `inkboard-bridge`, Tauri IPC, and `web/`)
+## 2. Shared Wire DTOs (JSON camelCase across `sumink-acp`, `sumink-bridge`, Tauri IPC, and `web/`)
 
 ### 2.1 `PromptPart`
 ```json
@@ -88,7 +88,7 @@ Built-in preset IDs (matching macOS `AISettings.swift`):
 }
 ```
 
-## 3. Local Companion Bridge REST API (`inkboard-bridge`)
+## 3. Local Companion Bridge REST API (`sumink-bridge`)
 - Default port: `18420`, default bind `127.0.0.1:18420` (optional `--lan` binds `0.0.0.0:<port>`).
 - CORS headers on every response (including `OPTIONS` preflight returning `204 No Content`):
   - `Access-Control-Allow-Origin: *`
@@ -96,7 +96,7 @@ Built-in preset IDs (matching macOS `AISettings.swift`):
   - `Access-Control-Allow-Headers: Authorization, Content-Type`
 - Authentication: all `/v1/*` endpoints require `Authorization: Bearer <token>` verified in constant time; missing/invalid token returns HTTP `401` with `{ "error": "unauthorized" }`.
 - Endpoints:
-  - `GET /health` (unauthenticated) -> `{ "ok": true, "name": "Inkboard Bridge", "version": "0.1.0", "requiresAuth": true }`
+  - `GET /health` (unauthenticated) -> `{ "ok": true, "name": "Sumink Bridge", "version": "0.1.0", "requiresAuth": true }`
   - `GET /v1/presets` -> `{ "presets": AcpPresetDto[] }`
   - `POST /v1/acp/catalog` (body `AcpTargetRequest`) -> `AcpModelCatalog`
   - `POST /v1/acp/send` (body `AcpSendRequest`) -> `{ "text": string }`
@@ -132,5 +132,5 @@ Command names invoked from `web/src/platform/tauriAdapter.ts` via Tauri `invoke`
 - `export_pdf_native` (`{ boardJson: string, options?: PdfExportOptions }`) -> `number[] | null`
 - `take_pending_open_files` -> `string[]`
 - Window events emitted by Rust:
-  - `inkboard://open-file` payload `{ path: string }`
-  - `inkboard://menu-action` payload `{ action: "new" | "open" | "save" | "save-as" | "export-png" | "export-pdf" | "settings" | "toggle-grid" | "toggle-blocks" | "formula" | "document" | "segment" | "toggle-autocheck" | "shortcuts" }`
+  - `sumink://open-file` payload `{ path: string }`
+  - `sumink://menu-action` payload `{ action: "new" | "open" | "save" | "save-as" | "export-png" | "export-pdf" | "settings" | "toggle-grid" | "toggle-blocks" | "formula" | "document" | "segment" | "toggle-autocheck" | "shortcuts" }`

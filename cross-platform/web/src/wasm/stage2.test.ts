@@ -19,7 +19,7 @@ const ID = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')
 const U = (name: string) => `00000000-0000-4000-8000-${name.charCodeAt(0).toString(16).toUpperCase().padStart(12, '0')}`;
 const Us = (names: string[]) => names.map(U);
 
-const WASM_PATH = fileURLToPath(new URL('./pkg/inkboard_wasm_bg.wasm', import.meta.url));
+const WASM_PATH = fileURLToPath(new URL('./pkg/sumink_wasm_bg.wasm', import.meta.url));
 let wasm: InkEngineApi | null = null;
 beforeAll(async () => {
   if (!existsSync(WASM_PATH)) throw new Error(`compiled core missing at ${WASM_PATH}; run \`npm run build:wasm\` first`);

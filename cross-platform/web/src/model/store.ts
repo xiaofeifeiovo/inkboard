@@ -3,7 +3,7 @@
  * `useStore`, the canvas through `subscribe` change flags), so it is fully unit-testable in Node.
  *
  * Undo keeps whole `Board` snapshots. `autoCheck` lives beside the board, out of the undo stack —
- * ⌘Z must undo the last stroke, never an AI check result (same rule as macOS Inkboard).
+ * ⌘Z must undo the last stroke, never an AI check result (same rule as macOS Sumink).
  */
 import type {
   AutoCheckStateRecord,
@@ -139,7 +139,7 @@ export class AppStore {
   world: { width: number; height: number } = { width: MIN_CANVAS.width, height: MIN_CANVAS.height };
   docName: string | null = null;
   fileHandle: FileHandleLike | null = null;
-  /** Desktop (Tauri): the `.inkboard` file's absolute path — 保存 rewrites it, 全局转换 writes a sibling `.md`. */
+  /** Desktop (Tauri): the `.sumink` (or `.inkboard`) file's absolute path — 保存 rewrites it, 全局转换 writes a sibling `.md`. */
   filePath: string | null = null;
   fileDirty = false;
   saveStatus: SaveStatus = 'saved';
@@ -529,13 +529,13 @@ export class AppStore {
 
   // MARK: - Documents
 
-  /** `.inkboard` JSON of the board plus the preserved `autoCheck` state. */
+  /** `.sumink` JSON of the board plus the preserved `autoCheck` state. */
   serialize(): string {
     const view = { ...this.board, ...(this.autoCheck ? { autoCheck: this.autoCheck } : {}) };
-    return this.engine.encodeInkboardJson(view);
+    return this.engine.encodeSuminkJson(view);
   }
 
-  /** Replaces the document with parsed `.inkboard` JSON. Throws when it can't be read. */
+  /** Replaces the document with parsed `.sumink` / legacy `.inkboard` JSON. Throws when it can't be read. */
   loadJson(
     jsonText: string,
     name: string | null,
@@ -543,7 +543,7 @@ export class AppStore {
     markDirty = false,
     path: string | null = null,
   ): { hasAutoCheck: boolean } {
-    const state = this.engine.decodeInkboardJson(jsonText);
+    const state = this.engine.decodeSuminkJson(jsonText);
     const { autoCheck, ...board } = state;
     this.board = board;
     this.autoCheck = autoCheck;
@@ -680,7 +680,7 @@ export class AppStore {
       }
       this.layout = { blocks: result.blocks, pages, aiLabels, textHeight: result.textHeight };
     } catch (error) {
-      console.error('[inkboard] layout failed', error);
+      console.error('[sumink] layout failed', error);
       this.layout = null;
     }
     this.layoutBoard = board;

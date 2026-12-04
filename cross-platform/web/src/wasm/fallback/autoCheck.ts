@@ -1,8 +1,8 @@
 /**
- * Wave-1 dev bridge: TypeScript ports of the pure 自动检查 / AI-parsing helpers of macOS Inkboard
+ * Wave-1 dev bridge: TypeScript ports of the pure 自动检查 / AI-parsing helpers of macOS Sumink
  * (`AutoCheck.swift`: `AutoCheckTracker`, `AutoCheckPages`, `AutoCheckReply`; `Transcription.swift`:
  * `TranscriptCleanup`; `BlockLabeling.units/parse`; `BlockSegmentation.parse`).
- * Wave 2 replaces them with `inkboard-core::auto_check` through WASM.
+ * Wave 2 replaces them with `sumink-core::auto_check` through WASM.
  */
 import type {
   AutoCheckBlockResult,

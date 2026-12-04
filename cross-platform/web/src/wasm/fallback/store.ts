@@ -1,6 +1,6 @@
 /**
- * TypeScript port of Swift `BoardStore` (`.inkboard` v1/v2 JSON + optional `autoCheck`).
- * Wave-1 dev bridge; Wave 2 delegates to `inkboard-core` for byte-exact golden output.
+ * TypeScript port of Swift `BoardStore` (`.sumink` / legacy `.inkboard` v1/v2 JSON + optional `autoCheck`).
+ * Wave-1 dev bridge; Wave 2 delegates to `sumink-core` for byte-exact golden output.
  */
 import type {
   AutoCheckStateRecord,
@@ -19,7 +19,7 @@ import { BLACK, colorToHex, parseHexColor, sameColor } from '../../model/color';
 import { isUuid } from '../../model/ids';
 import { makeStroke } from './ops';
 
-export const INKBOARD_VERSION = 2;
+export const SUMINK_VERSION = 2;
 
 const r2 = (v: number) => Math.round(v * 100) / 100;
 const KINDS: readonly InkBlockKind[] = ['text', 'formula', 'drawing', 'diagram', 'image', 'figure'];
@@ -35,9 +35,9 @@ function idList(v: unknown): string[] {
   return Array.isArray(v) ? v.filter(isUuid).map((id) => id.toUpperCase()) : [];
 }
 
-export function decodeInkboardJson(jsonText: string): BoardState {
+export function decodeSuminkJson(jsonText: string): BoardState {
   const file: unknown = JSON.parse(jsonText);
-  if (!isRecord(file) || !Array.isArray(file.strokes)) throw new Error('Not an .inkboard file: missing "strokes"');
+  if (!isRecord(file) || !Array.isArray(file.strokes)) throw new Error('Not a .sumink/.inkboard file: missing "strokes"');
 
   const strokes: StrokeRecord[] = [];
   for (const raw of file.strokes) {
@@ -136,10 +136,10 @@ function isEmptyAutoCheck(s: AutoCheckStateRecord): boolean {
   return !s.enabled && s.checks.length === 0 && s.pages.length === 0;
 }
 
-export function encodeInkboardJson(board: BoardState): string {
+export function encodeSuminkJson(board: BoardState): string {
   const present = new Set(board.strokes.map((s) => s.id));
   const file: Record<string, unknown> = {
-    version: INKBOARD_VERSION,
+    version: SUMINK_VERSION,
     strokes: board.strokes.map((s) => {
       const record: Record<string, unknown> = {
         id: s.id.toUpperCase(),

@@ -1,10 +1,10 @@
 [package]
-name = "inkboard-bridge"
+name = "sumink-bridge"
 version.workspace = true
 edition.workspace = true
 
 [dependencies]
-inkboard-acp = { path = "../inkboard-acp" }
+sumink-acp = { path = "../sumink-acp" }
 axum = "0.8"
 tokio = { version = "1", features = ["net","rt-multi-thread","macros","signal","sync","time"] }
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls","json"] }

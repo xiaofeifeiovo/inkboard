@@ -16,7 +16,7 @@ export function base64ToBytes(base64: string): Uint8Array {
   return bytes;
 }
 
-/** MIME type of an encoded picture from its magic bytes (the `.inkboard` payload is PNG or JPEG). */
+/** MIME type of an encoded picture from its magic bytes (the `.sumink` payload is PNG or JPEG). */
 export function sniffImageType(bytes: Uint8Array): string | null {
   if (bytes.length >= 8 && bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47) return 'image/png';
   if (bytes.length >= 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) return 'image/jpeg';

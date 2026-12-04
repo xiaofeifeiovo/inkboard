@@ -1,7 +1,7 @@
 {
-  "name": "Inkboard",
-  "short_name": "Inkboard",
-  "description": "Inkboard — a calm, pressure-sensitive handwriting whiteboard.",
+  "name": "Sumink",
+  "short_name": "Sumink",
+  "description": "Sumink — a calm, pressure-sensitive handwriting whiteboard.",
   "lang": "zh-CN",
   "start_url": "./",
   "scope": "./",
@@ -18,7 +18,7 @@
   "file_handlers": [
     {
       "action": "./",
-      "accept": { "application/x-inkboard+json": [".inkboard"] }
+      "accept": { "application/x-sumink+json": [".sumink"], "application/x-inkboard+json": [".inkboard"] }
     }
   ]
 }

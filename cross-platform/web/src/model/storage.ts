@@ -1,20 +1,20 @@
 /**
- * IndexedDB autosave: the current board is kept as `.inkboard` JSON (the same bytes a file save
+ * IndexedDB autosave: the current board is kept as `.sumink` JSON (the same bytes a file save
  * writes, `autoCheck` included), so a refresh or a crashed tab restores it exactly.
  */
 export interface StoredDocument {
-  /** `.inkboard` JSON. */
+  /** `.sumink` JSON. */
   json: string;
   /** Display name (file name without extension, or the untitled title). */
   name: string;
   updatedAt: number;
   /** Changes not yet written to a file (keeps the "edited" dot across reloads). */
   fileDirty?: boolean;
-  /** Desktop: the `.inkboard` file's path, so 保存 after a relaunch rewrites the same file. */
+  /** Desktop: the `.sumink` file's path, so 保存 after a relaunch rewrites the same file. */
   path?: string;
 }
 
-const DB_NAME = 'inkboard';
+const DB_NAME = 'sumink';
 const DB_VERSION = 1;
 const STORE = 'documents';
 const CURRENT_KEY = 'current';

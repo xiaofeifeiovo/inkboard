@@ -1,5 +1,5 @@
 /**
- * Wave-1 dev bridge: the frozen prompt constants of macOS Inkboard, character for character
+ * Wave-1 dev bridge: the frozen prompt constants of macOS Sumink, character for character
  * (`AISettings.defaultFormulaPrompt` / `defaultDocumentPrompt`, `BlockLabeling.prompt`,
  * `BlockSegmentation.prompt`, `AutoCheckPrompts`). Their answer formats are a contract with the
  * parsers in `autoCheck.ts`; change both sides together (and the Rust core in Wave 2).

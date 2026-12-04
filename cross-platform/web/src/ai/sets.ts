@@ -48,5 +48,5 @@ export function union(sets: Iterable<ReadonlySet<string>>): Set<string> {
   return out;
 }
 
-/** Sorted array form (stored in `.inkboard` like Swift: ids sorted). */
+/** Sorted array form (stored in `.sumink` like Swift: ids sorted). */
 export const sortedIds = (ids: Iterable<string>): string[] => [...ids].sort();

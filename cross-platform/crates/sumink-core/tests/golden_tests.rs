@@ -1,4 +1,4 @@
-use inkboard_core::*;
+use sumink_core::*;
 use serde::{de::DeserializeOwned, Serialize};
 use serde_json::{json, Value};
 use std::{

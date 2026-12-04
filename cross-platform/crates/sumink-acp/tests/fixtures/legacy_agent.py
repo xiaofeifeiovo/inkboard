@@ -18,7 +18,7 @@ for line in sys.stdin:
     assert msg["jsonrpc"] == "2.0"
     method, mid, p = msg.get("method"), msg.get("id"), msg.get("params", {})
     if method == "initialize":
-        assert p == {"protocolVersion": 1, "clientInfo": {"name": "Inkboard", "version": "1.0"},
+        assert p == {"protocolVersion": 1, "clientInfo": {"name": "Sumink", "version": "1.0"},
                      "clientCapabilities": {"fs": {"readTextFile": False, "writeTextFile": False}, "terminal": False}}
         send(id=mid, result={"protocolVersion": 1, "authMethods": [] if mode == "noauth" else [{"id": "first"}, {"id": "other"}]})
     elif method == "authenticate":

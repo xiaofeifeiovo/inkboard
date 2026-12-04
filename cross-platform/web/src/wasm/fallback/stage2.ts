@@ -23,7 +23,7 @@ import {
   stripBlockComments,
 } from './autoCheck';
 
-/** The Stage 2 part of the contract (everything after `encodeInkboardJson`). */
+/** The Stage 2 part of the contract (everything after `encodeSuminkJson`). */
 export type Stage2Api = Pick<
   InkEngineApi,
   | 'exportPdf'

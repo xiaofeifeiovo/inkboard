@@ -2,7 +2,7 @@
 
 # Cross-platform workspace (Scheme A2)
 cross-platform/target/
-cross-platform/crates/inkboard-wasm/pkg/
+cross-platform/crates/sumink-wasm/pkg/
 cross-platform/web/node_modules/
 cross-platform/web/dist/
 cross-platform/web/src/wasm/pkg/

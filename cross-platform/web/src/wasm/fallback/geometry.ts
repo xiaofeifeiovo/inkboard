@@ -1,5 +1,5 @@
 /**
- * TypeScript port of Swift `StrokeGeometry` (Wave-1 dev bridge; Wave 2 uses `inkboard-core`).
+ * TypeScript port of Swift `StrokeGeometry` (Wave-1 dev bridge; Wave 2 uses `sumink-core`).
  * Emits the frozen numeric command stream: 0 M, 1 L, 2 C, 3 Z, every subpath counter-clockwise
  * in y-down canvas space so one non-zero fill renders the union cleanly.
  */

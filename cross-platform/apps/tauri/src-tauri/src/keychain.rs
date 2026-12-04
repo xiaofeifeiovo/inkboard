@@ -4,9 +4,9 @@
 
 use std::{collections::HashMap, sync::Mutex};
 
-/// Keychain service name. Distinct from the AppKit prototype's `local.inkboard.api-key` so the two
-/// apps never fight over (or prompt for) each other's items.
-pub const KEYCHAIN_SERVICE: &str = "local.inkboard.crossplatform.api-key";
+/// Keychain service name. A fresh name for the Sumink app; items stored by older Inkboard builds
+/// are intentionally not migrated.
+pub const KEYCHAIN_SERVICE: &str = "local.sumink.crossplatform.api-key";
 
 pub trait SecretStore: Send + Sync {
     fn get(&self, account: &str) -> Result<Option<String>, String>;

@@ -12,7 +12,7 @@ class MemoryKV implements KeyValueStorage {
 }
 
 describe('preferences', () => {
-  it('defaults match macOS Inkboard', () => {
+  it('defaults match macOS Sumink', () => {
     const d = defaultPreferences(false);
     expect(d.penWidth).toBe(2.6);
     expect(d.penColor).toEqual({ red: 0, green: 0, blue: 0, alpha: 255 });

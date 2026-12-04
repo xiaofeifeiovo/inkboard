@@ -194,14 +194,14 @@ export const MENU_ACTIONS: readonly MenuAction[] = [
 ];
 
 export interface PlatformEventHandlers {
-  /** `inkboard://open-file` — a `.inkboard` opened from Finder / Explorer while running. */
+  /** `sumink://open-file` — a `.sumink` or legacy `.inkboard` opened from Finder / Explorer while running. */
   openFile?(path: string): void;
-  /** `inkboard://menu-action` — a native menu command. */
+  /** `sumink://menu-action` — a native menu command. */
   menuAction?(action: MenuAction): void;
 }
 
-export const OPEN_FILE_EVENT = 'inkboard://open-file';
-export const MENU_ACTION_EVENT = 'inkboard://menu-action';
+export const OPEN_FILE_EVENT = 'sumink://open-file';
+export const MENU_ACTION_EVENT = 'sumink://menu-action';
 
 // MARK: - Adapter
 
@@ -257,7 +257,7 @@ export const providerSecretAccount = (providerId: string): string => `provider:$
 /** Keychain account of the desktop Bridge's Bearer token (kept so paired devices survive restarts). */
 export const BRIDGE_TOKEN_ACCOUNT = 'bridge:token';
 
-/** `.inkboard` file name for a path ("/a/b/notes.inkboard" → "notes.inkboard"). */
+/** Board file name for a path ("/a/b/notes.sumink" → "notes.sumink"). */
 export function fileNameOfPath(path: string): string {
   const parts = path.split(/[\\/]/);
   return parts[parts.length - 1] || path;

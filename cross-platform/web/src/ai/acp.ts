@@ -1,7 +1,7 @@
 /**
  * ACP agent backend (macOS `ACPAgent`): the same `ModelBackend` / `ModelConversation` surface as
  * `OpenAICompatibleClient`, executed either through the Tauri desktop's native IPC (the Rust
- * `inkboard-acp` client spawns the agent) or through the Local Companion Bridge from Web / PWA /
+ * `sumink-acp` client spawns the agent) or through the Local Companion Bridge from Web / PWA /
  * iPadOS / Android. The agent only returns text; nothing here touches files.
  */
 import type { BridgeClient } from './bridgeClient';

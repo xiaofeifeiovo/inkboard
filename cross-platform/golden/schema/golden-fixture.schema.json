@@ -24,7 +24,7 @@
                 "type": "string"
               },
               "board": {
-                "$ref": "inkboard-v2.schema.json"
+                "$ref": "sumink-v2.schema.json"
               },
               "useGroups": {
                 "type": "boolean"
@@ -227,7 +227,7 @@
                 ]
               },
               "expected": {
-                "$ref": "inkboard-v2.schema.json"
+                "$ref": "sumink-v2.schema.json"
               }
             },
             "required": [
@@ -336,7 +336,7 @@
           "type": "object",
           "properties": {
             "board": {
-              "$ref": "inkboard-v2.schema.json"
+              "$ref": "sumink-v2.schema.json"
             },
             "blocks": {
               "type": "array",
@@ -442,28 +442,28 @@
   ],
   "$defs": {
     "stroke": {
-      "$ref": "inkboard-v2.schema.json#/$defs/stroke"
+      "$ref": "sumink-v2.schema.json#/$defs/stroke"
     },
     "image": {
-      "$ref": "inkboard-v2.schema.json#/$defs/image"
+      "$ref": "sumink-v2.schema.json#/$defs/image"
     },
     "label": {
-      "$ref": "inkboard-v2.schema.json#/$defs/label"
+      "$ref": "sumink-v2.schema.json#/$defs/label"
     },
     "group": {
-      "$ref": "inkboard-v2.schema.json#/$defs/group"
+      "$ref": "sumink-v2.schema.json#/$defs/group"
     },
     "issue": {
-      "$ref": "inkboard-v2.schema.json#/$defs/issue"
+      "$ref": "sumink-v2.schema.json#/$defs/issue"
     },
     "check": {
-      "$ref": "inkboard-v2.schema.json#/$defs/check"
+      "$ref": "sumink-v2.schema.json#/$defs/check"
     },
     "page": {
-      "$ref": "inkboard-v2.schema.json#/$defs/page"
+      "$ref": "sumink-v2.schema.json#/$defs/page"
     },
     "autoCheck": {
-      "$ref": "inkboard-v2.schema.json#/$defs/autoCheck"
+      "$ref": "sumink-v2.schema.json#/$defs/autoCheck"
     },
     "block": {
       "type": "object",
@@ -644,7 +644,7 @@
       "additionalProperties": false,
       "properties": {
         "board": {
-          "$ref": "inkboard-v2.schema.json"
+          "$ref": "sumink-v2.schema.json"
         },
         "polygon": {
           "type": "array",
@@ -665,7 +665,7 @@
           "type": "number"
         },
         "translate": {
-          "$ref": "inkboard-v2.schema.json"
+          "$ref": "sumink-v2.schema.json"
         },
         "rects": {
           "type": "array",

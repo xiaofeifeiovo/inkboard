@@ -24,7 +24,7 @@ use std::{cell::RefCell, ptr::NonNull};
 use tauri::WebviewWindow;
 
 /// Minimum pressure delta before pushing another `evaluateJavaScript` update during a drag.
-/// 0.004 gives ~250 discrete levels (finer than `.inkboard`'s 0.01 persistence step) while
+/// 0.004 gives ~250 discrete levels (finer than `.sumink`'s 0.01 persistence step) while
 /// eliminating redundant JS evaluations when holding steady pressure.
 const PRESSURE_EPSILON: f64 = 0.004;
 
@@ -70,10 +70,10 @@ impl PressureUpdate {
         let seq = self.seq;
         match self.pressure {
             Some(p) => format!(
-                "window.__INKBOARD_NATIVE_PRESSURE__={{pressure:{p:.4},source:\"{source}\",down:{down},seq:{seq},updatedAt:performance.now()}};"
+                "window.__SUMINK_NATIVE_PRESSURE__={{pressure:{p:.4},source:\"{source}\",down:{down},seq:{seq},updatedAt:performance.now()}};"
             ),
             None => format!(
-                "window.__INKBOARD_NATIVE_PRESSURE__={{pressure:null,source:\"{source}\",down:{down},seq:{seq},updatedAt:performance.now()}};"
+                "window.__SUMINK_NATIVE_PRESSURE__={{pressure:null,source:\"{source}\",down:{down},seq:{seq},updatedAt:performance.now()}};"
             ),
         }
     }
@@ -516,7 +516,7 @@ mod tests {
         };
         assert_eq!(
             with_p.to_js(),
-            "window.__INKBOARD_NATIVE_PRESSURE__={pressure:0.4250,source:\"tablet\",down:true,seq:7,updatedAt:performance.now()};"
+            "window.__SUMINK_NATIVE_PRESSURE__={pressure:0.4250,source:\"tablet\",down:true,seq:7,updatedAt:performance.now()};"
         );
 
         let cleared = PressureUpdate {
@@ -527,7 +527,7 @@ mod tests {
         };
         assert_eq!(
             cleared.to_js(),
-            "window.__INKBOARD_NATIVE_PRESSURE__={pressure:null,source:\"mouse\",down:true,seq:8,updatedAt:performance.now()};"
+            "window.__SUMINK_NATIVE_PRESSURE__={pressure:null,source:\"mouse\",down:true,seq:8,updatedAt:performance.now()};"
         );
     }
 }
