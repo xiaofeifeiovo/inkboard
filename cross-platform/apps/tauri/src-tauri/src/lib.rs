@@ -14,6 +14,7 @@ mod menu;
 #[cfg(target_os = "macos")]
 mod pressure;
 
+#[cfg(desktop)]
 use inkboard_bridge::BridgeStatusDto;
 use keychain::SecretStore;
 use serde::Serialize;
@@ -193,6 +194,7 @@ where
 fn deliver_open_files<R: Runtime>(app: &tauri::AppHandle<R>, paths: Vec<String>) {
     let state = app.state::<AppState>();
     let ready = state.receive_open_files(paths);
+    #[cfg(desktop)]
     if let Some(window) = app.get_webview_window(MAIN_WINDOW) {
         if !ready.is_empty() {
             let _ = window.unminimize();

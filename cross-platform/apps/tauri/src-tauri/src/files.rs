@@ -7,8 +7,10 @@ use std::{
     io::Write,
     path::{Path, PathBuf},
 };
-use tauri::{Manager, Runtime};
-use tauri_plugin_dialog::{DialogExt, FilePath};
+#[cfg(desktop)]
+use tauri::Manager;
+use tauri::Runtime;
+use tauri_plugin_dialog::{DialogExt, FileDialogBuilder, FilePath};
 
 /// `{ path, name, content }` (contract `NativeFile`).
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -167,15 +169,21 @@ fn filter_refs(extensions: &[String]) -> Vec<&str> {
         .collect()
 }
 
+fn file_dialog<R: Runtime>(app: &tauri::AppHandle<R>) -> FileDialogBuilder<R> {
+    let dialog = app.dialog().file();
+    #[cfg(desktop)]
+    if let Some(window) = app.get_webview_window(crate::MAIN_WINDOW) {
+        return dialog.set_parent(&window);
+    }
+    dialog
+}
+
 /// Native open panel for `.inkboard` files; `None` when cancelled.
 pub async fn open_board_dialog<R: Runtime>(
     app: &tauri::AppHandle<R>,
 ) -> Result<Option<NativeFile>, String> {
     let (tx, rx) = tokio::sync::oneshot::channel();
-    let mut dialog = app.dialog().file().add_filter("Inkboard", &["inkboard"]);
-    if let Some(window) = app.get_webview_window("main") {
-        dialog = dialog.set_parent(&window);
-    }
+    let dialog = file_dialog(app).add_filter("Inkboard", &["inkboard"]);
     dialog.pick_file(move |file| {
         let _ = tx.send(file);
     });
@@ -193,12 +201,9 @@ pub async fn save_dialog<R: Runtime>(
     extensions: &[String],
 ) -> Result<Option<PathBuf>, String> {
     let (tx, rx) = tokio::sync::oneshot::channel();
-    let mut dialog = app.dialog().file().set_file_name(suggested_name);
+    let mut dialog = file_dialog(app).set_file_name(suggested_name);
     if !extensions.is_empty() {
         dialog = dialog.add_filter(filter_name, &filter_refs(extensions));
-    }
-    if let Some(window) = app.get_webview_window("main") {
-        dialog = dialog.set_parent(&window);
     }
     dialog.save_file(move |file| {
         let _ = tx.send(file);
