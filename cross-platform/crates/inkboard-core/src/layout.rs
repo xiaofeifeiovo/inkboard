@@ -284,6 +284,8 @@ struct Line {
     frac: bool,
     eq: bool,
     kind: InkBlockKind,
+    /// Stray taps kept with this line; they never decide which lines join.
+    taps: Vec<usize>,
 }
 #[derive(Clone)]
 struct Graphic {
@@ -466,6 +468,12 @@ impl<'a> Analyzer<'a> {
                 .into_iter()
                 .filter(|&k| k != i)
                 .collect();
+            // Any ink at bar level, a tall operator included, separates the bar from ink beyond it.
+            let walls: Vec<_> = near
+                .iter()
+                .copied()
+                .chain(graphics.query(r.inset_by(-h, -0.8 * h)))
+                .collect();
             let mut above = vec![];
             let mut below = vec![];
             let mut spills = false;
@@ -491,7 +499,7 @@ impl<'a> Analyzer<'a> {
                     } else {
                         (r.max_x(), mid)
                     };
-                    spills |= !near.iter().any(|&k| {
+                    spills |= !walls.iter().any(|&k| {
                         let t = self.r[k];
                         k != s
                             && t.mid_x() > lo
@@ -670,9 +678,11 @@ impl<'a> Analyzer<'a> {
                         && gap(r, t) <= 1.5 * h
                 })
                 .collect();
+            // Strokes already bound into one glyph, such as a fraction's numerator, bar and
+            // denominator, count as one row, not three.
             let ys = ns
                 .iter()
-                .map(|&j| self.r[j])
+                .map(|&j| self.gr[self.glyph.root(j)])
                 .filter(|t| {
                     t.height >= 0.6 * h
                         && !((t.mid_y() - r.mid_y()).abs() > 0.25 * r.height
@@ -893,6 +903,7 @@ impl<'a> Analyzer<'a> {
                     frac,
                     eq,
                     kind,
+                    taps: vec![],
                 }
             })
             .collect()
@@ -981,8 +992,7 @@ impl<'a> Analyzer<'a> {
                 .min_by(|&a, &b| gap(rs[a], t.r).total_cmp(&gap(rs[b], t.r)))
                 .unwrap();
             if i < lines.len() {
-                lines[i].strokes.extend(t.strokes);
-                lines[i].r = lines[i].r.union(t.r)
+                lines[i].taps.extend(t.strokes)
             } else {
                 graphics[i - lines.len()].labels.push(t)
             }
@@ -1014,18 +1024,39 @@ impl<'a> Analyzer<'a> {
         (1.7 * typical).max(0.8 * h).min(1.5 * h)
     }
     fn paragraphs(&self, lines: &[Line], gap: f64) -> Vec<InkBlock> {
+        // Consecutive rows that both start with an aligned equals sign continue a derivation.
+        let leading_equals: Vec<_> = lines
+            .iter()
+            .map(|l| {
+                if l.kind != Formula || !l.eq {
+                    return None;
+                }
+                let &first = l
+                    .strokes
+                    .iter()
+                    .min_by(|&&i, &&j| self.r[i].x.total_cmp(&self.r[j].x))?;
+                self.eq[first].then_some(self.r[first])
+            })
+            .collect();
         let mut uf = UnionFind::new(lines.len());
         for (i, a) in lines.iter().enumerate() {
             for (j, b) in lines.iter().enumerate() {
-                let allowed = if (a.r.x - b.r.x).abs() <= self.h {
-                    gap
+                if b.r.mid_y() <= a.r.mid_y() || !horizontal_overlap(a.r, b.r) {
+                    continue;
+                }
+                let vertical_gap = b.r.y - a.r.max_y();
+                let close = if (a.r.x - b.r.x).abs() <= self.h {
+                    vertical_gap <= gap
+                        || (vertical_gap <= 2. * self.h
+                            && leading_equals[i]
+                                .zip(leading_equals[j])
+                                .is_some_and(|(x, y)| horizontal_overlap(x, y)))
                 } else {
-                    gap.min(0.8 * self.h)
+                    // Raised ink beside the line above cannot bridge two indented rows.
+                    let limit = gap.min(0.8 * self.h);
+                    vertical_gap <= limit && self.stacked_gap(a, b) <= limit
                 };
-                if b.r.mid_y() > a.r.mid_y()
-                    && b.r.y - a.r.max_y() <= allowed
-                    && horizontal_overlap(a.r, b.r)
-                {
+                if close {
                     uf.union(i, j)
                 }
             }
@@ -1036,11 +1067,11 @@ impl<'a> Analyzer<'a> {
             for run in group.chunk_by(|&a, &b| lines[a].kind == lines[b].kind) {
                 let strokes = run
                     .iter()
-                    .flat_map(|&k| lines[k].strokes.iter().copied())
+                    .flat_map(|&k| lines[k].strokes.iter().chain(&lines[k].taps).copied())
                     .collect();
                 out.push(InkBlock {
                     kind: lines[run[0]].kind,
-                    bounds: area(run.iter().map(|&k| lines[k].r)),
+                    bounds: area(run.iter().map(|&k| self.shown(&lines[k]))),
                     stroke_ids: self.ids(strokes),
                     image_ids: vec![],
                     children: vec![],
@@ -1054,10 +1085,34 @@ impl<'a> Analyzer<'a> {
         strokes.sort_unstable();
         strokes.iter().map(|&i| self.b.strokes[i].id).collect()
     }
+    /// Vertical gap where `b` stacks under `a`. Ink outside their shared columns, such as a
+    /// fraction or integral limit of `b` raised beside the end of `a`, does not narrow it.
+    fn stacked_gap(&self, a: &Line, b: &Line) -> f64 {
+        let lo = a.r.x.max(b.r.x);
+        let hi = a.r.max_x().min(b.r.max_x());
+        let shared = |l: &Line| {
+            area(
+                l.strokes
+                    .iter()
+                    .map(|&i| self.r[i])
+                    .filter(|r| r.max_x() >= lo && r.x <= hi),
+            )
+        };
+        let (upper, lower) = (shared(a), shared(b));
+        if upper.is_null() || lower.is_null() {
+            b.r.y - a.r.max_y()
+        } else {
+            lower.y - upper.max_y()
+        }
+    }
+    /// Bounds with attached taps, so a block still frames every stroke it owns.
+    fn shown(&self, l: &Line) -> Rect {
+        l.taps.iter().fold(l.r, |r, &i| r.union(self.r[i]))
+    }
     fn ink_line(&self, l: &Line) -> InkLine {
         InkLine {
-            bounds: l.r,
-            stroke_ids: self.ids(l.strokes.clone()),
+            bounds: self.shown(l),
+            stroke_ids: self.ids(l.strokes.iter().chain(&l.taps).copied().collect()),
             kind: l.kind,
             has_fraction: l.frac,
             has_equals: l.eq,

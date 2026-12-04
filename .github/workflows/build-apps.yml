@@ -1,0 +1,148 @@
+name: Build Inkboard apps
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_INCREMENTAL: '0'
+
+jobs:
+  web:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install WebAssembly tools
+        run: |
+          rustup update stable --no-self-update
+          rustup default stable
+          rustup target add wasm32-unknown-unknown
+          archive=wasm-pack-v0.15.1-x86_64-unknown-linux-musl
+          cd "$RUNNER_TEMP"
+          curl -fsSLO "https://github.com/wasm-bindgen/wasm-pack/releases/download/v0.15.1/$archive.tar.gz"
+          echo "410101009739b9d01c7d5affaaad6e9c9a24b4cba6791a4805db8e89b9bf7af2  $archive.tar.gz" | sha256sum -c -
+          tar xzf "$archive.tar.gz"
+          install "$archive/wasm-pack" "$HOME/.cargo/bin/wasm-pack"
+      - name: Build and test Web/PWA
+        working-directory: cross-platform/web
+        run: |
+          npm ci
+          npm run build:wasm
+          npm test
+          npm run build
+          test -s dist/index.html
+          test -s dist/manifest.webmanifest
+          test -s dist/sw.js
+          ls dist/assets/*.wasm
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Inkboard-Web-PWA
+          path: cross-platform/web/dist/
+          if-no-files-found: error
+
+  native:
+    needs: web
+    name: ${{ matrix.platform }}
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: macOS
+            runner: macos-15
+          - platform: Windows
+            runner: windows-2022
+          - platform: Linux
+            runner: ubuntu-24.04
+          - platform: Android
+            runner: ubuntu-24.04
+          - platform: iPadOS
+            runner: macos-15
+    defaults:
+      run:
+        shell: bash
+        working-directory: cross-platform/apps/tauri
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/download-artifact@v4
+        with:
+          name: Inkboard-Web-PWA
+          path: cross-platform/web/dist
+      - name: Prepare native build
+        run: |
+          rustup update stable --no-self-update
+          rustup default stable
+          npm ci
+          mkdir -p ../../../tmp/packages
+          echo '{"build":{"beforeBuildCommand":""}}' > ../../../tmp/use-built-web.json
+
+      - name: Install Linux dependencies
+        if: matrix.platform == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev libdbus-1-dev libssl-dev patchelf
+      - name: Package Linux
+        if: matrix.platform == 'Linux'
+        run: |
+          npm run build -- --ci --bundles deb --config ../../../tmp/use-built-web.json
+          cp ../../target/release/bundle/deb/*.deb ../../../tmp/packages/
+          dpkg-deb --info ../../../tmp/packages/*.deb
+
+      - name: Package Windows
+        if: matrix.platform == 'Windows'
+        run: |
+          npm run build -- --ci --bundles nsis --config ../../../tmp/use-built-web.json
+          cp ../../target/release/bundle/nsis/*.exe ../../../tmp/packages/
+
+      - name: Package macOS
+        if: matrix.platform == 'macOS'
+        run: |
+          npm run build -- --ci --bundles app --config ../../../tmp/use-built-web.json
+          app=../../target/release/bundle/macos/Inkboard.app
+          codesign --force --deep --sign - "$app"
+          codesign --verify --deep --strict "$app"
+          ditto -c -k --keepParent "$app" ../../../tmp/packages/Inkboard-macOS.zip
+
+      - uses: actions/setup-java@v4
+        if: matrix.platform == 'Android'
+        with:
+          distribution: temurin
+          java-version: 17
+      - name: Package Android arm64 test APK
+        if: matrix.platform == 'Android'
+        run: |
+          export NDK_HOME="$(ls -dv "$ANDROID_HOME"/ndk/* | sort -V | tail -1)"
+          test -f "$NDK_HOME/source.properties"
+          rustup target add aarch64-linux-android
+          npm run android:init -- --ci --skip-targets-install
+          npm run tauri -- icon src-tauri/icons/icon.png --output src-tauri/icons
+          npm run tauri -- android build --ci --target aarch64 --apk --debug --config ../../../tmp/use-built-web.json
+          apk="$(find src-tauri/gen/android/app/build/outputs/apk -name '*.apk' -print -quit)"
+          tools="$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)"
+          "$tools/apksigner" verify "$apk"
+          cp "$apk" ../../../tmp/packages/Inkboard-Android-arm64-debug.apk
+
+      - name: Package unsigned iPadOS device IPA
+        if: matrix.platform == 'iPadOS'
+        run: |
+          rustup target add aarch64-apple-ios
+          npm run ios:init -- --ci --skip-targets-install
+          npm run tauri -- icon src-tauri/icons/icon.png --output src-tauri/icons
+          npm run tauri -- ios build --ci --target aarch64 --no-sign --config ../../../tmp/use-built-web.json
+          ipa="$(find src-tauri/gen/apple ../../target -name '*.ipa' -print -quit | head -1)"
+          unzip -tq "$ipa"
+          cp "$ipa" ../../../tmp/packages/Inkboard-iPadOS-arm64-unsigned.ipa
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Inkboard-${{ matrix.platform }}
+          path: tmp/packages/*
+          if-no-files-found: error
