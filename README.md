@@ -1,66 +1,80 @@
 # Sumink
 
-轻量、低延迟的跨平台矢量手写白板，专注于手绘（数位板）体验、数学推导、自由笔记、AI 辅助整理检查与矢量 PDF 导出。
+手绘（数位板 / 手写笔）体验主导、AI 辅助的跨平台矢量手写白板（原名 Inkboard），专注于自然压感书写、数学推导、自由笔记、块级 AI 整理检查与矢量 PDF 导出。
 
-基于 **Rust 核心（`sumink-core`）→ WASM + Tauri v2 + React/TypeScript + 三层 Canvas 2D** 架构，同一套引擎覆盖 **macOS、Windows、Linux、iPadOS、Android 与 Web / PWA**。
+基于 **纯 Rust 核心（`sumink-core`）→ WASM + Tauri v2 + React/TypeScript + 三层 Canvas 2D** 架构，同一套引擎覆盖 **macOS、Windows、Linux、iPadOS、Android 与 Web / PWA**。
 
 ## 核心功能
 
 - **矢量手写与全平台压感**：
-  - 向心 Catmull-Rom 样条平滑 + 逆时针压感轮廓非零填充，急转弯无破洞；
-  - 钢笔（三档笔宽 + 7 种预设墨水色 + 自定义颜色）、橡皮擦（4 档预设 + 连续滑块 + 保色切分）、套索 / 矩形框选、插入/删除空间、贴图与等比缩放；
-  - **压感支持**：macOS Tauri 桌面端内置原生 `NSEvent` 压感桥接（支持 Wacom / 第三方数位板、随航 Apple Pencil 与 MacBook Force Touch 触控板）；macOS 浏览器支持 WebKit Force Touch；iPadOS / Windows / Android 支持标准 `PointerEvent`（Apple Pencil / Surface Pen / S-Pen）与高刷合并/预测采样，并提供防误触（仅笔写）开关。
-- **`.sumink` v2 文件与导出（向下兼容 `.inkboard`）**：
-  - 开放 JSON 格式（见 [cross-platform/docs/sumink-format-v2.md](cross-platform/docs/sumink-format-v2.md)），兼容 v1/v2 及旧版 `.inkboard` 文稿；
-  - 支持导出 PNG 与纯 Rust 矢量 PDF（A4 纵向，按块装页，笔迹放大不模糊，图片嵌入）。
+  - 向心 Catmull-Rom 增量样条平滑 + 逆时针压感轮廓非零填充，急转弯无破洞、缩放不锯齿；
+  - 钢笔（三档笔宽 + 7 种预设墨水色 + 自定义颜色）、橡皮擦（4 档预设 + 连续滑块 + 保色切分）、套索 / 矩形框选、插入 / 删除空间、贴图与等比缩放；
+  - **压感与防误触**：macOS Tauri 桌面端内置原生 `NSEvent` 压感桥接（支持 Wacom / 第三方数位板、随航 Apple Pencil 与 MacBook Force Touch 触控板）；macOS 浏览器支持 WebKit Force Touch；iPadOS / Windows / Android 支持标准 `PointerEvent`（Apple Pencil / Surface Pen / S-Pen）与高刷合并 / 预测采样，并提供防误触（仅笔写）开关。
+- **`.sumink` v2 文件格式与矢量导出（向下兼容 `.inkboard`）**：
+  - 开放 JSON 格式（见 [cross-platform/docs/sumink-format-v2.md](cross-platform/docs/sumink-format-v2.md)），新建与保存默认使用 `.sumink`，打开、拖放与系统文件关联向下兼容旧版 `.inkboard` v1/v2 文稿；
+  - 支持导出 PNG 与纯 Rust 矢量 PDF（A4 纵向，按块装页不截断公式，笔迹放大不模糊，原图嵌入）。
 - **四大独立 AI 模块（多后端混合配置）**：
   - **局部转换**（框选公式 → LaTeX 复制到剪贴板）、**全局转换**（整板分页 → Markdown，桌面端直接写入同目录 `.md`）、**分块识别**（本地几何分块 / AI 识别分块类型与分组）、**自动检查**（书写时串行多轮检查 + 画布红/黄框标注 + 原生 MathML 公式详情弹窗）；
-  - 四个模块各自独立选择 **OpenAI 兼容 API** 或 **本地 ACP Agent**（内置 Antigravity `agy acp`、Claude Code、Codex 与自定义 Agent）；
-  - 通过 **Local Companion Bridge**（`sumink-bridge`）让浏览器与 iPadOS / Android 平板安全复用桌面端 ACP Agent 并免 CORS 代理 OpenAI API。
+  - 四个模块各自独立选择 **OpenAI 兼容 API** 或 **本地 ACP Agent**（内置 Antigravity `agy acp`、Claude Code、Codex 与自定义 Agent，只读沙箱隔离）；
+  - 通过 **Local Companion Bridge**（`sumink-bridge`）让浏览器与 iPadOS / Android 平板安全复用桌面端 ACP Agent 并免 CORS 转发 OpenAI API。
 
 ## 快速开始
 
 ### 环境准备
 
-- Rust 工具链（含 `rustup target add wasm32-unknown-unknown`）与 `wasm-pack`
+- Rust 工具链（stable，含 `rustup target add wasm32-unknown-unknown`）与 `wasm-pack`
 - Node.js（建议 v20+）与 `npm`
-- Tauri CLI v2（打包桌面端 / 移动端时需要，已包含在 `cross-platform/apps/tauri` 的 devDependencies 中）
+- Tauri CLI v2（打包桌面端 / 移动端时需要，已包含在 `cross-platform/apps/tauri` 的 `devDependencies` 中）
 
-### Web / PWA 开发与测试
+### 1. Web / PWA 开发与测试
 
 ```bash
 cd cross-platform/web
-npm install
+npm ci
 npm run build:wasm   # 编译 crates/sumink-wasm -> web/src/wasm/pkg
 npm run dev          # 启动本地开发服务器
+npm run typecheck    # TypeScript 类型检查
 npm test             # 运行前端与 WASM Golden 回归测试
-npm run build        # 类型检查 + 生产构建
+npm run build        # 类型检查 + 生产构建 -> web/dist
 ```
 
-### Rust 核心与桥接测试
+### 2. Rust 核心测试与独立 Companion Bridge
 
 ```bash
 cd cross-platform
 cargo test --workspace --exclude sumink-wasm
+
+# 独立启动 Local Companion Bridge（供网页 / iPad / Android 复用本机 ACP 与免 CORS 转发）
+cargo run -p sumink-bridge            # 仅本机 127.0.0.1:18420
+cargo run -p sumink-bridge -- --lan   # 局域网 0.0.0.0:18420 + Bearer Token 鉴权
 ```
 
-### Tauri v2 桌面端开发与打包
+### 3. Tauri v2 桌面端开发与打包
 
 ```bash
 cd cross-platform/apps/tauri
-npm install
-npm run dev                      # 开发模式运行
+npm ci
+npm run dev                      # 开发模式运行（自动拉起前端 5173）
 npm run build -- --bundles app   # 仅打包 macOS .app
-npm run build                    # 打包当前平台安装包
+npm run build                    # 打包当前平台默认安装包
 ```
 
-macOS 打包产物位于 `cross-platform/target/release/bundle/macos/Sumink.app`。安装到 `/Applications` 时建议执行 ad-hoc 重签名以保持稳定的应用标识（便于系统钥匙串保存 API Key）：
+macOS 打包产物位于 `cross-platform/target/release/bundle/macos/Sumink.app`。更新 `/Applications/Sumink.app` 时建议先退出运行中的应用，再复制并执行 ad-hoc 重签名以保持稳定的应用标识（系统钥匙串保存 API Key 依赖该标识）：
 
 ```bash
+if pgrep -x sumink-desktop >/dev/null 2>&1; then
+  osascript -e 'tell application id "local.sumink.crossplatform" to quit'
+fi
 rm -rf /Applications/Sumink.app
 ditto cross-platform/target/release/bundle/macos/Sumink.app /Applications/Sumink.app
 codesign --force --deep --sign - --identifier local.sumink.crossplatform /Applications/Sumink.app
+codesign --verify --deep --strict /Applications/Sumink.app
+/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f /Applications/Sumink.app
 ```
+
+### 4. 六平台 CI 构建
+
+仓库提供手动触发的 GitHub Actions 工作流 [Build Sumink apps](.github/workflows/build-apps.yml)（`workflow_dispatch`），可基于同一份前端与 WASM 产物并行构建 Web/PWA、macOS、Windows、Linux、Android 与 iPadOS 六平台安装包。
 
 ## 文档导航
 
@@ -68,5 +82,6 @@ codesign --force --deep --sign - --identifier local.sumink.crossplatform /Applic
 - 技术架构详解：[cross-platform/docs/architecture.md](cross-platform/docs/architecture.md)
 - AI 能力与矢量 PDF 指南：[cross-platform/docs/ai-and-pdf-guide.md](cross-platform/docs/ai-and-pdf-guide.md)
 - 桌面端、移动端与 Local Companion Bridge 指南：[cross-platform/docs/desktop-mobile-bridge-guide.md](cross-platform/docs/desktop-mobile-bridge-guide.md)
-- `.sumink` v2 文件格式规范：[cross-platform/docs/sumink-format-v2.md](cross-platform/docs/sumink-format-v2.md)
-- 自动检查设计文档：[docs/auto-check.md](docs/auto-check.md)
+- `.sumink` v2 文件格式规范（兼容 `.inkboard`）：[cross-platform/docs/sumink-format-v2.md](cross-platform/docs/sumink-format-v2.md)
+- 实施路线图：[cross-platform/docs/stage-roadmap.md](cross-platform/docs/stage-roadmap.md)
+- 自动检查早期设计记录：[docs/auto-check.md](docs/auto-check.md)

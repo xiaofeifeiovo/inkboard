@@ -2,7 +2,7 @@
 
 给在本仓库工作的 AI 编码代理（Claude Code、Codex、Antigravity 等）的说明。本文件是唯一维护的项目说明；`CLAUDE.md` 只是引用它，项目说明的改动都写在这里。
 
-Sumink（原 Inkboard）：轻量、低延迟的跨平台矢量手写白板（基于方案 A2：纯 Rust 核心 → WASM + Tauri v2 + React/TypeScript + 三层 Canvas 2D），覆盖 macOS、Windows、Linux、iPadOS、Android 与 Web / PWA。界面文字（菜单、提示、错误）是中文，代码和注释用英文。
+Sumink（原名 Inkboard）：**手绘（数位板 / 手写笔）体验主导、AI 辅助**的轻量、低延迟跨平台矢量手写白板（基于方案 A2：纯 Rust 核心 → WASM + Tauri v2 + React/TypeScript + 三层 Canvas 2D），覆盖 macOS、Windows、Linux、iPadOS、Android 与 Web / PWA。界面文字（菜单、提示、错误）是中文，代码和注释用英文；新增交互与 AI 能力应坚持手写优先、以画布分块为主要交互单元、不打断低延迟书写流。
 
 > 历史 macOS-only Swift/AppKit 原型（原 `Sources/`、`Package.swift`、`Support/`、`scripts/` 与 `cross-platform/golden/tools/`）已移除，现在 macOS 与其余五端均统一基于 `cross-platform/` 构建；`test/` 样本与 `cross-platform/golden/fixtures/` 保留为回归基线。
 
@@ -16,6 +16,7 @@ cd cross-platform
 cargo test --workspace --exclude sumink-wasm
 cargo test -p sumink-desktop
 cargo test -p sumink-core --test formula_layout_tests  # 手写公式分块专项回归
+cargo check -p sumink-wasm --target wasm32-unknown-unknown
 ```
 
 ```bash
@@ -38,27 +39,31 @@ cargo run -p sumink-bridge -- --lan   # 局域网 0.0.0.0:18420 + Bearer Token �
 ```bash
 # 4. Tauri v2 桌面端开发与打包（macOS / Windows / Linux）
 cd cross-platform/apps/tauri
-npm run dev                  # tauri dev（自动拉起前端 5173）
+npm run dev                      # tauri dev（自动拉起前端 5173）
 npm run build -- --bundles app   # 仅打包 macOS .app -> cross-platform/target/release/bundle/macos/Sumink.app
-npm run build                # 生成当前桌面平台的默认安装包
+npm run build                    # 生成当前桌面平台的默认安装包
 ```
 
 - **更新本机 `/Applications/Sumink.app`（macOS）**：
-  - 退出运行中的应用优先使用 `osascript -e 'tell application id "local.sumink.crossplatform" to quit'`，避免直接强杀丢掉未保存状态。
-  - 复制后执行 ad-hoc 重签名以保持 `Identifier=local.sumink.crossplatform`（钥匙串访问依赖该标识）：
+  - 仅在进程确实在运行时调用 `osascript` 优雅退出（直接对未运行的 bundle id 执行 `tell application id ... to quit` 可能会先拉起应用），避免强杀丢掉未保存状态：
     ```bash
+    if pgrep -x sumink-desktop >/dev/null 2>&1; then
+      osascript -e 'tell application id "local.sumink.crossplatform" to quit'
+    fi
     rm -rf /Applications/Sumink.app
     ditto cross-platform/target/release/bundle/macos/Sumink.app /Applications/Sumink.app
     codesign --force --deep --sign - --identifier local.sumink.crossplatform /Applications/Sumink.app
     codesign --verify --deep --strict /Applications/Sumink.app
     /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f /Applications/Sumink.app
     ```
-- **测试依赖注意**：
-  - `test/*.inkboard` 与 `cross-platform/golden/fixtures/*.json` 是 Rust（`sumink-core`、`sumink-wasm`、`sumink-desktop`）和 Web（`wasmGolden.test.ts`、`suminkJson.test.ts`）测试直接读取的回归样本（同时验证 `.inkboard` 向下兼容），不要删除或破坏。
+  - 如改了 Rust core / wasm，打包前务必先在 `cross-platform/web` 跑 `npm run build:wasm`（`tauri.conf.json` 的 `beforeBuildCommand` 只执行 `npm run build`，不会重编 WASM）。
+- **测试依赖与兼容约束**：
+  - 仓库已跟踪的 5 份 `test/*.inkboard`（`未命名`、`test`、`多元统计分析`、`FNO`、`指数函数线性组合表示幂函数`）与 `cross-platform/golden/fixtures/*.json` 是 Rust（`sumink-core`、`sumink-wasm`、`sumink-desktop`）和 Web（`wasmGolden.test.ts`、`suminkJson.test.ts`）测试直接读取的回归样本（同时验证 `.inkboard` 向下兼容），不要删除或破坏。
+  - 文件格式约定：**新建与保存默认使用 `.sumink`**，但所有打开入口（`tauri.conf.json` 文件关联、`files.rs` `BOARD_EXTENSIONS` / `is_board_path`、`fileIO.ts`、`CanvasStage.tsx` 拖放、PWA `manifest.webmanifest`）必须持续兼容 `.inkboard`。
   - `sumink-acp` 的离线测试通过 `/usr/bin/python3` 启动 `cross-platform/crates/sumink-acp/tests/fixtures/mock_agent.py`，不联网。
-  - 改动 `crates/sumink-core` 或 `crates/sumink-wasm` 后，如要在 Web 侧生效或跑 `wasmGolden.test.ts`，记得在 `cross-platform/web` 重新执行 `npm run build:wasm`。
-  - 修改分块时，用合成笔画断言每个块的类型和笔画归属。覆盖分式与带上下限的积分、后补笔画、以对齐等号开头的续行，以及孤立点击对行间距的影响。可用本地 `test/none.inkboard` 回放实际书写顺序；仓库测试应能在全新检出时独立运行。
-  - 手工回放脚本、解包文件、日志和校验截图集中放在仓库的 `tmp/`，保留其中已有的内容。
+  - 改动 `crates/sumink-core` 或 `crates/sumink-wasm` 后，如要在 Web 侧生效或跑 `wasmGolden.test.ts` / `stage2.test.ts`，必须在 `cross-platform/web` 重新执行 `npm run build:wasm`。
+  - 修改分块时，用合成笔画断言每个块的类型和笔画归属。覆盖分式与带上下限的积分、后补笔画、以对齐等号开头的续行，以及孤立点击对行间距的影响。本机如有未跟踪的 `test/none.inkboard` 可用于回放实际书写顺序，但仓库测试不得依赖未跟踪文件，应能在全新检出时独立运行。
+  - 手工回放脚本、解包文件、日志和校验截图集中放在仓库的 `tmp/`，保留其中已有的内容，提交时不要把 `tmp/` 或未跟踪样本带入 git。
 
 ## 六平台构建
 
@@ -67,7 +72,7 @@ npm run build                # 生成当前桌面平台的默认安装包
 | 平台 | GitHub Actions 产物名 | 内容 |
 | --- | --- | --- |
 | Web / PWA | `Sumink-Web-PWA` | 可部署的静态站点，含 WASM、manifest 和 service worker |
-| macOS | `Sumink-macOS` | Apple Silicon `.app` 的 ZIP 包，经过 ad-hoc 签名和校验 |
+| macOS | `Sumink-macOS` | Apple Silicon `.app` 的 ZIP 包，经 `--identifier local.sumink.crossplatform` ad-hoc 签名和校验 |
 | Windows | `Sumink-Windows` | x64 NSIS 安装程序（`.exe`） |
 | Linux | `Sumink-Linux` | amd64 Debian 安装包（`.deb`） |
 | Android | `Sumink-Android` | arm64 调试签名 APK，可侧载测试 |
@@ -87,6 +92,16 @@ gh run watch "$run_id" --exit-status &&
   gh run download "$run_id" --dir "cross-platform/target/release/bundle/all-platforms/$run_id"
 ```
 
+## 关键标识与跨边界约定
+
+修改跨层代码时保持两端一致：
+
+- **应用标识与钥匙串**：Bundle ID / macOS `codesign --identifier` 为 `local.sumink.crossplatform`；桌面端系统钥匙串服务名为 `local.sumink.crossplatform.api-key`（`keychain.rs`）。
+- **文稿类型与兼容**：主扩展名 `.sumink`（MIME `application/x-sumink+json`，macOS UTI `local.sumink.board`），向下兼容打开 `.inkboard`（`application/x-inkboard+json`）。
+- **Tauri 事件与压感桥接**：桌面端向 WebView 发送 `sumink://open-file` 与 `sumink://menu-action`；macOS 原生压感推送全局对象 `window.__SUMINK_NATIVE_PRESSURE__`。
+- **Web 本地存储**：`localStorage` 键前缀 `sumink.*`（偏好 `sumink.tools.*` / `sumink.canvas.*` / `sumink.layout.*` / `sumink.input.*`、AI 配置 `sumink.ai.v2.config` / `catalogs`、Web 密钥 `sumink.secret.*`）；IndexedDB 库名 `sumink`；Service Worker 缓存 `sumink-shell-v1`。
+- **外部元数据**：PDF `/Creator (Sumink)`；ACP `clientInfo.name = "Sumink"` 与只读沙箱目录 `$TMPDIR/Sumink-ACP`；Companion Bridge 服务名 `Sumink Bridge`。
+
 ## 架构概览
 
 目录以 `cross-platform/` 为主体，坐标系全局统一为画布坐标（y 轴向下），仅矢量 PDF 导出内部转换为 PDF y-up 坐标系。
@@ -99,37 +114,37 @@ gh run watch "$run_id" --exit-status &&
   - `layout.rs` / `pages.rs`：纯矢量分块（`text`、`formula`、`drawing`、`diagram`、`image`、`figure`，支持 `useGroups` AI 分组）与 `PageAssembler` 按块装页。
   - `store.rs`：冻结 `.sumink`（兼容 `.inkboard`）v1/v2 JSON 无损读写（坐标与压力 1/100 舍入，默认黑色省略 `color`，保留 `images`、`labels`、`groups`、`autoCheck`）。
   - `auto_check.rs` / `prompts.rs` / `reply_json.rs`：自动检查状态机、固定/开放页、块号回复解析与冻结提示词。
-  - `latex_mathml.rs`：零依赖 LaTeX → 原生 MathML 转换器（供自动检查详情弹窗渲染公式）。
+  - `latex_mathml.rs` / `latex_symbols.rs` / `grapheme.rs`：零依赖 LaTeX → 原生 MathML 转换器（供自动检查详情弹窗渲染公式）。
   - `pdf.rs`：纯 Rust 矢量 PDF 1.4 生成器（A4 纵向，矢量笔迹 + 嵌入图片，WASM 与桌面原生共用）。
-- `sumink-wasm`：`wasm-bindgen` 桥接层，向前端暴露冻结契约 `InkEngineApi`（`web/src/wasm/contract.ts`）。
+- `sumink-wasm`：`wasm-bindgen` 桥接层，向前端暴露冻结契约 `InkEngineApi`（`web/src/wasm/contract.ts`，含 `decodeSuminkJson` / `encodeSuminkJson`，产物位于 `web/src/wasm/pkg/sumink_wasm.*`）。
 - `sumink-acp`：纯 Rust 通用 ACP 客户端（stdio JSON-RPC、Antigravity / Claude Code / Codex 预设探测、进程池、`npx` 防静默下载、零文件/终端只读权限拒绝）。
 - `sumink-bridge`：Local Companion Bridge 受鉴权 REST 服务与独立 CLI（默认 `127.0.0.1:18420`，`--lan` 启用局域网与 Bearer Token 鉴权），转发桌面 ACP 与免 CORS OpenAI 请求。
 
 ### 2. Web / PWA 前端（`cross-platform/web/src/`）
 
 - `canvas/`：
-  - 三层叠加 Canvas 2D（`renderer.ts` / `draw.ts`）：`static`（白纸、点格、贴图、连续同色合批缓存笔迹 + 抬笔快速增量叠画）、`live`（`desynchronized` 低延迟当前笔画）、`overlay`（选区、套索/框选、移动/缩放/插入空间预览、分块与自动检查叠加层）。
+  - 三层叠加 Canvas 2D（`renderer.ts` / `draw.ts` / `CanvasStage.tsx`）：`static`（白纸、点格、贴图、连续同色合批缓存笔迹 + 抬笔快速增量叠画）、`live`（`desynchronized` 低延迟当前笔画）、`overlay`（选区、套索/框选、移动/缩放/插入空间预览、分块与自动检查叠加层）；拖放支持 `.sumink` 与 `.inkboard`。
   - 输入与压感管线（`input.ts` / `pressure.ts`）：统一 `PointerEvent` + `getCoalescedEvents()` + `getPredictedEvents()`，防误触开关（开启时单指触控平移、手掌不落墨，双指捏合缩放/平移始终可用）；压感按优先级解析：
     1. Tauri macOS 原生 `NSEvent` 桥接 `window.__SUMINK_NATIVE_PRESSURE__`（覆盖 `WKWebView` 把数位板/随航压平为 `mouse` 或 `0.5/0` 的问题，并读取 Force Touch `NSEventTypePressure`）；
     2. 标准 `PointerEvent.pressure`（`pen` / `touch`，含合并子事件掉 `0` 时向父事件 `e.pressure` 与上一点压力回退）；
-    3. macOS 浏览器下 WebKit 私有 Force Touch 事件（`webkitmouseforcewillbegin` / `webkitmouseforcedown` / `webkitmouseforcechanged` / `webkitmouseforceup`），曲线与原版 macOS 一致（轻按 `0.25..0.85`，重按 `0.85..1.0`）；
+    3. macOS 浏览器下 WebKit 私有 Force Touch 事件（`webkitmouseforcewillbegin` / `webkitmouseforcedown` / `webkitmouseforcechanged` / `webkitmouseforceup`），曲线与参考实现一致（轻按 `0.25..0.85`，重按 `0.85..1.0`）；
     4. 普通鼠标回退固定 `0.6`。
-- `model/`：画板快照撤销栈（`history.ts`）、状态管理（`store.ts`）、工具与偏好持久化（`tools.ts` / `preferences.ts`）、IndexedDB 离线文档存储（`storage.ts`）。
-- `ai/`：四大独立 AI 模块（`formula` 局部转换、`document` 全局转换、`segmentation` 分块识别、`check` 自动检查），按模块独立选择服务/模型/思考强度；支持直连 OpenAI 兼容 API、Tauri IPC 代理/本地 ACP、以及 Companion Bridge。
+- `model/`：画板快照撤销栈（`history.ts`）、状态管理（`store.ts`）、文件读写与 `.sumink`/`.inkboard` 兼容（`fileIO.ts`）、工具与偏好持久化（`tools.ts` / `preferences.ts`）、IndexedDB 离线文档存储（`storage.ts`）。
+- `ai/`：四大独立 AI 模块（`formula` 局部转换、`document` 全局转换、`segmentation` 分块识别、`check` 自动检查），涵盖配置与路由（`settings.ts` / `openai.ts` / `acp.ts` / `bridgeClient.ts`）、离屏渲染（`render.ts`）、转写与自动检查调度（`transcriber.ts` / `autoChecker.ts` / `writingTracker.ts` / `controller.ts`）。
 - `platform/`：平台适配器（`webAdapter.ts` / `tauriAdapter.ts`），统一文件存取、系统钥匙串、原生菜单事件、OpenAI 代理、ACP 与 Bridge 调用。
 - `ui/`：工具栏分体下拉按钮、防误触开关、设置弹窗、自动检查详情（原生 MathML）、中文文案契约（`copyTypes.ts` / `copy.ts`）。
 
 ### 3. Tauri v2 壳层（`cross-platform/apps/tauri/`）
 
 - `src-tauri/src/`：
-  - `lib.rs` / `commands.rs` / `files.rs` / `keychain.rs` / `menu.rs`：桌面端（macOS / Windows / Linux）链接 `sumink-core`、`sumink-acp`、`sumink-bridge` 与 OS 钥匙串，支持 `.sumink` / `.inkboard` 文件关联、同目录 `.md` 落盘、原生菜单与原生 PDF 导出；移动端（iOS / Android）自动裁剪桌面能力。
+  - `lib.rs` / `commands.rs` / `files.rs` / `keychain.rs` / `menu.rs`：桌面端（macOS / Windows / Linux）链接 `sumink-core`、`sumink-acp`、`sumink-bridge` 与 OS 钥匙串，支持 `.sumink` / `.inkboard` 文件关联（`BOARD_EXTENSIONS`）、同目录 `.md` 落盘、原生菜单与原生 PDF 导出；移动端（iOS / Android）自动裁剪桌面能力。
   - 打开和保存文件复用 `files.rs` 的 `file_dialog`。设置父窗口（`set_parent`）和恢复最小化窗口（`unminimize`）只在 `#[cfg(desktop)]` 内调用；移动端通过系统文件选择器处理。
   - `pressure.rs`（仅 `#[cfg(target_os = "macos")]`）：通过 `objc2-app-kit` 注册主线程 `NSEvent` 本地事件监听（`LeftMouseDown/Dragged/Up`、`TabletPoint`、`TabletProximity`、`Pressure`、`MouseCancelled`），仅按事件类型安全读取合法属性并过滤主窗口；在事件送达 `WKWebView` 前直接调用 `WKWebView::evaluateJavaScript_completionHandler` 同步推送 `window.__SUMINK_NATIVE_PRESSURE__`（变化阈值 `0.004`，普通鼠标拖动零开销；抬笔保留末值与 `down: false` 供尾帧平滑过渡）。
 
 ## 详细设计文档
 
 - 架构与路线：[cross-platform/docs/README.md](cross-platform/docs/README.md)、[cross-platform/docs/architecture.md](cross-platform/docs/architecture.md)、[cross-platform/docs/stage-roadmap.md](cross-platform/docs/stage-roadmap.md)
-- `.sumink` v2 格式规范：[cross-platform/docs/sumink-format-v2.md](cross-platform/docs/sumink-format-v2.md)
+- `.sumink` v2 格式规范（兼容 `.inkboard`）：[cross-platform/docs/sumink-format-v2.md](cross-platform/docs/sumink-format-v2.md)
 - AI、自动检查与 PDF：[cross-platform/docs/ai-and-pdf-guide.md](cross-platform/docs/ai-and-pdf-guide.md)、[docs/auto-check.md](docs/auto-check.md)
 - 桌面/移动端与 Companion Bridge：[cross-platform/docs/desktop-mobile-bridge-guide.md](cross-platform/docs/desktop-mobile-bridge-guide.md)
-- 冻结接口契约：`cross-platform/contracts/ARCHITECTURE_CONTRACT.md`、`STAGE2_CONTRACT.md`、`STAGE3_CONTRACT.md`
+- 冻结接口契约：[cross-platform/contracts/ARCHITECTURE_CONTRACT.md](cross-platform/contracts/ARCHITECTURE_CONTRACT.md)、[cross-platform/contracts/STAGE2_CONTRACT.md](cross-platform/contracts/STAGE2_CONTRACT.md)、[cross-platform/contracts/STAGE3_CONTRACT.md](cross-platform/contracts/STAGE3_CONTRACT.md)
